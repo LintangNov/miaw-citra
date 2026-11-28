@@ -6,12 +6,12 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 ## Batch 0: Setup Fondasi Repositori (Bersama / Lead)
 
-- [ ] **T-0.1: Buat `requirements.txt` dan struktur paket `src/` & `tests/`**
+- [x] **T-0.1: Buat `requirements.txt` dan struktur paket `src/` & `tests/`**
   - Acceptance: File `requirements.txt` berisi `customtkinter`, `opencv-python`, `numpy`, `pillow`, `pytest`; seluruh folder `src/{engine,analytics,io,ui}` dan `tests/` memiliki `__init__.py` serta `tests/conftest.py`.
   - Verify: `pip install -r requirements.txt` berhasil dan `python -c "import customtkinter, cv2, numpy, PIL; print('OK')"` mencetak `OK`.
   - Files: `requirements.txt`, `src/__init__.py`, `src/engine/__init__.py`, `src/analytics/__init__.py`, `src/io/__init__.py`, `src/ui/__init__.py`, `tests/conftest.py`.
 
-- [ ] **T-0.2: Definisikan kontrak `BaseProcessor`, `ParamSpec`, dan `PipelineStep`**
+- [x] **T-0.2: Definisikan kontrak `BaseProcessor`, `ParamSpec`, dan `PipelineStep`**
   - Acceptance: Kontrak data dan helper validasi `ensure_uint8_bgr` tersedia sesuai `docs/spec/SPEC-image-engine.md`.
   - Verify: `python -c "from src.engine.base import BaseProcessor, ParamSpec, PipelineStep, ensure_uint8_bgr"` keluar dengan kode 0.
   - Files: `src/engine/base.py`.
