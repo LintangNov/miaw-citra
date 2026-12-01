@@ -12,7 +12,7 @@ Membangun aplikasi desktop pengolahan citra digital (`miaw-citra`) untuk proyek 
 
 Berdasarkan pengecekan environment perangkat pengembangan:
 - **Bahasa & Runtime:** Python `3.13.1` (`tkinter` bawaan tersedia)
-- **GUI Desktop:** `customtkinter` (tambahan ringan di atas `tkinter`, mendukung tuple warna Light/Dark mode)
+- **GUI Desktop:** `customtkinter` (tambahan ringan di atas `tkinter`, V1 memakai light mode saja)
 - **Pengolahan Citra & Video:** `opencv-python` (`4.14.0.94`), `numpy` (`2.4.2`)
 - **Konversi Tampilan Frame:** `pillow` (`12.1.1`, `PIL.Image` & `PIL.ImageTk` / `CTkImage`)
 - **Testing (Dev):** `pytest`
@@ -130,16 +130,16 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
 - **Cakupan Wajib:**
   - `tests/test_enhancement.py` (Anggota 1) dan `tests/test_restoration_seg.py` (Anggota 2): Uji masing-masing 4 metode (rentang output `0..255`, shape sama, `dtype=uint8`) dan parameter batas (*edge cases*). Dipisah per pemilik agar tidak terjadi konflik merge pada file test yang sama.
   - `tests/test_image_engine.py`: Uji `PipelineEngine` dan `METHOD_REGISTRY` (urutan eksekusi berbeda menghasilkan output sesuai urutan, langkah nonaktif dilewati, pipeline kosong mengembalikan frame asli).
-  - `tests/test_histogram.py`: Uji `cv2.calcHist` untuk Grayscale (total frekuensi == `H * W`) dan RGB, akurasi `mean` / `std`, kembalian nilai `otsu_threshold`, dan dimensi kanvas render Light/Dark mode.
+  - `tests/test_histogram.py`: Uji `cv2.calcHist` untuk Grayscale (total frekuensi == `H * W`) dan RGB, akurasi `mean` / `std`, kembalian nilai `otsu_threshold`, dan dimensi kanvas render.
   - `tests/test_media_io.py`: Uji baca/tulis foto sementara, baca video sintetis (menggunakan `cv2.VideoWriter` di `tmp_path`), kontrol seek/pause, serta penanganan error saat file atau indeks kamera tidak valid.
-- **Verifikasi UI:** Karena `tkinter`/`customtkinter` bergantung pada window manager, verifikasi UI dilakukan melalui uji klik manual (*click-through*) pada Light dan Dark mode untuk semua 4 input dan kedua mode (Single dan Pipeline).
+- **Verifikasi UI:** Karena `tkinter`/`customtkinter` bergantung pada window manager, verifikasi UI dilakukan melalui uji klik manual (*click-through*) untuk semua 4 input dan kedua mode (Single dan Pipeline).
 
 ## Boundaries
 
 - **Always:**
   - Validasi input frame (`None`, kosong, tipe non-uint8) sebelum operasi OpenCV/NumPy.
   - Jalankan `pytest -v` sebelum melakukan merge ke branch `main`.
-  - Gunakan token warna `(light_hex, dark_hex)` dari `docs/DESIGN.md` di semua komponen UI.
+  - Gunakan token warna light mode dari `docs/DESIGN.md` (lewat `src/ui/theme.py`) di semua komponen UI.
   - Lepaskan resource `cv2.VideoCapture` dan `cv2.VideoWriter` saat ganti sumber input atau menutup aplikasi.
 - **Ask first:**
   - Menambah dependensi baru ke `requirements.txt` di luar `customtkinter`, `opencv-python`, `numpy`, `pillow`, dan `pytest`.
@@ -157,7 +157,7 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
 2. Keempat sumber input (Upload Foto, Upload Video, Live Kamera, Live Video dengan slider parameter langsung) berfungsi penuh dan stabil saat berganti input.
 3. Seluruh 8 metode menghasilkan output visual yang benar dan dapat digabungkan serta diatur urutannya di Pipeline Builder.
 4. Histogram Before & After tampil di semua fitur (Single dan Pipeline) serta update secara real-time saat video atau kamera berjalan.
-5. Toggle Dark/Light mode berfungsi penuh di seluruh panel sesuai kontras WCAG AA di `docs/DESIGN.md`.
+5. Seluruh panel memakai token light mode dan lolos kontras WCAG AA sesuai `docs/DESIGN.md`.
 6. Seluruh unit test di `tests/` lolos (`pytest -v`), dan repositori GitHub memiliki `README.md` yang lengkap.
 
 ## Out of Scope (Deferred to V2)

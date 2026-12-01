@@ -27,7 +27,7 @@ Proyek menggunakan pendekatan **Contract-First + Vertical Slicing**:
 - **Checkpoint 4 (Video, Live Kamera, Live Video & Export):** Hubungkan `VideoSource` dan `CameraSource` dengan thread-safe frame polling dan fitur export foto/video.
 
 ### Tahap 4: Polish, Evaluasi Anti-Slop, dan Dokumentasi GitHub
-- Verifikasi Dark Mode & Light Mode pada semua layar dan state (`Empty`, `Loading`, `Error`, `Live`).
+- Verifikasi light mode pada semua layar dan state (`Empty`, `Loading`, `Error`, `Live`).
 - Uji klik semua kontrol interaktif dan shortcut keyboard.
 - Lengkapi `README.md` di root repositori dengan panduan instalasi, penjelasan 8 metode, struktur proyek, dan tangkapan layar asli aplikasi.
 
@@ -39,4 +39,4 @@ Proyek menggunakan pendekatan **Contract-First + Vertical Slicing**:
 | Tkinter error karena akses widget dari background thread | Aplikasi crash acak saat buka kamera/video | Background thread hanya menaruh frame terbaru ke buffer terkunci (`threading.Lock`); hanya main thread Tkinter (`after()`) yang membaca buffer dan memperbarui widget UI. |
 | Path file Windows dengan spasi / karakter khusus gagal dibuka `cv2.imread` | Foto tidak bisa dibuka di folder kuliah | Wajib gunakan `np.fromfile` + `cv2.imdecode` untuk baca foto dan `cv2.imencode` + tulis biner untuk export foto. |
 | Konflik merge pada `METHOD_REGISTRY` atau UI | Pekerjaan antar anggota tertunda | Pisahkan Metode 1-4 (`enhancement.py`) dan Metode 5-8 (`restoration_seg.py`) di file berbeda; `pipeline.py` hanya mengimpor daftar kelas dari kedua file. |
-| Ketidaksesuaian tema Light/Dark pada widget CustomTkinter | Teks tidak terbaca atau kontras gagal WCAG AA | Sentralisasi seluruh warna di `src/ui/theme.py` sesuai token terverifikasi di `docs/DESIGN.md`; uji visual di kedua mode setiap kali menambah widget baru. |
+| Warna widget CustomTkinter tidak konsisten | Teks tidak terbaca atau kontras gagal WCAG AA | Sentralisasi seluruh warna di `src/ui/theme.py` sesuai token terverifikasi di `docs/DESIGN.md`; uji visual setiap kali menambah widget baru. |

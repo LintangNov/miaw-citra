@@ -9,7 +9,7 @@ Dokumen ini merupakan artefak **Phase 0 (Scope Check)** dari alur Spec-Driven De
 | `image-engine` | Kontrak `BaseProcessor`, implementasi 8 metode pengolahan citra, dan `PipelineEngine` untuk menggabungkan serta mengatur urutan beberapa metode sekaligus | (tidak ada modul internal) | Anggota 1 (Pipeline + 4 Enhancement) & Anggota 2 (4 Restoration/Segmentation) |
 | `histogram` | Perhitungan histogram Grayscale & RGB (`cv2.calcHist`), statistik intensitas (min, max, mean, std, ambang Otsu $T$), dan render kanvas/gambar grafik untuk Before & After | (tidak ada modul internal) | Anggota 2 |
 | `media-io` | Pembacaan 4 sumber input (Upload Foto, Upload Video, Live Kamera, Live Video dengan kontrol Play/Pause/Seek/Loop), worker thread frame delivery, dan export foto/video hasil | (tidak ada modul internal) | Anggota 3 |
-| `desktop-ui` | Antarmuka desktop CustomTkinter (Dark/Light mode, panel kontrol Single & Pipeline Builder, viewport Before/After, panel Histogram wajib, keyboard shortcut, dan error/empty/loading states) | `image-engine`, `histogram`, `media-io` | Anggota 4 (+ integrasi seluruh tim) |
+| `desktop-ui` | Antarmuka desktop CustomTkinter (light mode, panel kontrol Single & Pipeline Builder, viewport Before/After, panel Histogram wajib, keyboard shortcut, dan error/empty/loading states) | `image-engine`, `histogram`, `media-io` | Anggota 4 (+ integrasi seluruh tim) |
 
 ## 2. Diagram Ketergantungan dan Urutan Build
 

@@ -6,14 +6,14 @@ Referensi Desain Wajib: `docs/DESIGN.md`
 
 ## Objective
 
-Menyediakan antarmuka desktop responsif berbasis `CustomTkinter` yang menyatukan 4 sumber input, 8 metode pengolahan citra (mode tunggal dan mode Pipeline Builder), tampilan Before/After, toggle Dark/Light mode, serta panel Histogram Before & After yang selalu aktif.
+Menyediakan antarmuka desktop responsif berbasis `CustomTkinter` yang menyatukan 4 sumber input, 8 metode pengolahan citra (mode tunggal dan mode Pipeline Builder), tampilan Before/After dengan gaya desktop light mode, serta panel Histogram Before & After yang selalu aktif.
 
 ## Architecture & Components
 
 1. **`src/ui/theme.py`:**
-   - Menyimpan seluruh konstanta warna dalam bentuk tuple `(light_hex, dark_hex)` sesuai tabel di `docs/DESIGN.md`.
+   - Menyimpan seluruh konstanta warna light mode (satu hex per token) sesuai tabel di `docs/DESIGN.md`.
    - Warna channel histogram (`hist.*`) dan `accent.signal` untuk kanvas histogram diambil dari `HISTOGRAM_PALETTE` di `src/analytics/histogram.py`, bukan ditulis ulang.
-   - Menyediakan helper `apply_theme(mode: "dark" | "light")` yang memanggil `ctk.set_appearance_mode(...)` serta memberi tahu widget kanvas histogram/viewport untuk render ulang sesuai tema aktif.
+   - Menyediakan helper `apply_theme()` yang memanggil `ctk.set_appearance_mode("light")` sekali saat aplikasi mulai. Tidak ada toggle tema.
 
 2. **`src/ui/app.py` (Main Window & Controller Loop):**
    - Ukuran awal window: `1280x800` (minimum `1024x680`) agar viewport Before/After dan Histogram Dock selalu muat proporsional tanpa bertumpuk.
@@ -29,7 +29,7 @@ Menyediakan antarmuka desktop responsif berbasis `CustomTkinter` yang menyatukan
      - Tombol `Kosongkan Pipeline`.
 
 4. **`src/ui/viewport.py` (Area Tengah):**
-   - Header sumber input & aksi: tombol pilih input (`Unggah Foto`, `Unggah Video`, `Live Kamera`, `Live Video`), indikator status teks (`EMPTY`, `LOADING`, `LIVE`, `PLAYING`, `PAUSED`, `ERROR`), tombol toggle tema (`Mode Terang` / `Mode Gelap`), dan tombol `Simpan Hasil`.
+   - Header sumber input & aksi: tombol pilih input (`Unggah Foto`, `Unggah Video`, `Live Kamera`, `Live Video`), indikator status teks (`EMPTY`, `LOADING`, `LIVE`, `PLAYING`, `PAUSED`, `ERROR`), dan tombol `Simpan Hasil`.
    - Dua panel berdampingan dengan rasio aspek gambar terjaga: **Citra Asli (Before)** dan **Hasil Olahan (After)**.
    - Bar kontrol transport video (tampil aktif saat mode `Upload Video`, `Live Video`, atau `Freeze` kamera): Play/Pause, Seek Slider, timestamp `00:00 / 00:00`, dan checkbox `Loop`.
    - Banner error inline ketika `MediaError` atau error export terjadi, lengkap dengan penyebab dan tombol pemulihan.
@@ -42,13 +42,13 @@ Menyediakan antarmuka desktop responsif berbasis `CustomTkinter` yang menyatukan
 
 - Semua kontrol yang dapat diklik wajib memakai `cursor="hand2"` saat aktif.
 - Tidak ada kontrol mati: setiap tombol dan opsi menu wajib terhubung ke handler nyata.
-- Setiap widget mengikuti token warna `(light, dark)` dari `docs/DESIGN.md` dan tidak memakai `#117db8` sebagai teks kecil pada tema terang.
+- Setiap widget mengikuti token warna light mode dari `docs/DESIGN.md` dan tidak memakai `#117db8` sebagai teks kecil.
 - Dukungan shortcut keyboard (`Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc`) dan urutan `Tab` yang logis.
 - State **Empty**, **Loading**, dan **Error** wajib hadir dengan pesan informatif dan aksi selanjutnya.
 
 ## Success Criteria
 
-1. Perpindahan tema Dark <-> Light mengubah seluruh komponen (termasuk background gambar histogram dan warna kurva) secara konsisten tanpa teks buram.
+1. Seluruh komponen, termasuk background gambar histogram dan warna kurva, memakai token light mode dan terbaca jelas tanpa teks buram.
 2. Mengubah urutan langkah di Pipeline Builder langsung memperbarui preview After dan Histogram After pada foto maupun video/kamera yang sedang berjalan.
 3. Resize window antara `1024x680` hingga layar penuh tetap menjaga proporsi gambar Before/After tanpa terpotong.
 4. Uji klik manual seluruh tombol, slider, mode input, dan shortcut keyboard berjalan tanpa exception di terminal.

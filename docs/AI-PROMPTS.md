@@ -29,7 +29,7 @@ Baca AGENTS.md, docs/spec/SPEC-core.md, docs/spec/SPEC-image-engine.md, dan docs
 Kerjakan task [T-2.1 / T-2.2 / dst] dari docs/tasks/todo.md di src/engine/ dan src/analytics/.
 Pastikan:
 1. Metode Spatial Noise Filtering, Image Sharpening, Edge Detection, dan Thresholding (Manual + Otsu) sesuai kontrak BaseProcessor.
-2. Modul histogram menghitung distribusi 0..255 untuk Grayscale dan RGB menggunakan cv2.calcHist, mengembalikan statistik nyata (mean, std, otsu_threshold), dan merender gambar grafik dengan warna dari token docs/DESIGN.md untuk mode Light dan Dark.
+2. Modul histogram menghitung distribusi 0..255 untuk Grayscale dan RGB menggunakan cv2.calcHist, mengembalikan statistik nyata (mean, std, otsu_threshold), dan merender gambar grafik dengan warna dari HISTOGRAM_PALETTE (light mode, sesuai docs/DESIGN.md).
 3. Tulis unit test metode 5-8 di tests/test_restoration_seg.py dan histogram di tests/test_histogram.py, lalu jalankan `pytest -v` untuk memverifikasi akurasi perhitungan dan kecepatan render.
 ```
 
@@ -50,7 +50,7 @@ Baca AGENTS.md, docs/DESIGN.md, dan docs/spec/SPEC-desktop-ui.md.
 Terapkan aturan antislop DURING selama menulis kode UI di src/ui/.
 Kerjakan task [T-4.1 / T-4.2 / dst] dari docs/tasks/todo.md.
 Pastikan:
-1. Semua warna menggunakan tuple (light, dark) dari docs/DESIGN.md dan toggle Dark/Light mode berfungsi di seluruh widget.
+1. Semua warna diambil dari token light mode di src/ui/theme.py (sesuai docs/DESIGN.md), tanpa hex langsung di file UI lain.
 2. Tersedia mode Single Method dan mode Pipeline Builder (tambah langkah, hapus, naik/turun urutan, aktif/nonaktif, slider parameter per langkah).
 3. Histogram Before & After selalu tampil di bagian bawah untuk semua fitur dan input.
 4. State Empty, Loading, Error, dan Live Active diimplementasikan tanpa kontrol mati dan bisa dioperasikan lewat keyboard.
@@ -76,7 +76,7 @@ Tuliskan temuan secara spesifik per file dan baris.
 ```text
 Audit kode UI di src/ui/ menggunakan docs/DESIGN.md dan aturan antislop.
 Periksa:
-1. Apakah ada warna di luar token docs/DESIGN.md atau teks dengan kontras di bawah WCAG AA pada Light atau Dark mode?
+1. Apakah ada warna di luar token docs/DESIGN.md atau teks dengan kontras di bawah WCAG AA pada light mode?
 2. Apakah ada tombol atau control yang tidak melakukan apa-apa?
 3. Apakah state Empty, Loading, dan Error menampilkan penyebab dan aksi lanjutan yang jelas?
 4. Apakah ada emoji dekoratif, karakter em dash, atau teks placeholder palsu?
@@ -95,7 +95,7 @@ Verifikasi sebelum dan sesudah dengan benchmark sederhana serta jalankan `pytest
 ```text
 Baca seluruh kode final di src/, docs/spec/SPEC-image-engine.md, dan docs/DESIGN.md.
 Perbarui README.md agar siap dikumpulkan di GitHub dengan bagian:
-1. Deskripsi singkat aplikasi miaw-citra dan fitur utama (4 input, 8 metode, Pipeline Builder, Histogram Before/After real-time, Dark/Light mode).
+1. Deskripsi singkat aplikasi miaw-citra dan fitur utama (4 input, 8 metode, Pipeline Builder, Histogram Before/After real-time, tampilan desktop light mode).
 2. Daftar 8 metode pengolahan citra beserta rumus atau mekanisme singkatnya.
 3. Panduan instalasi dan cara menjalankan aplikasi (`pip install -r requirements.txt`, `python -m src.main`, `pytest -v`).
 4. Struktur folder proyek dan pembagian peran tim.
