@@ -12,6 +12,7 @@ Menyediakan antarmuka desktop responsif berbasis `CustomTkinter` yang menyatukan
 
 1. **`src/ui/theme.py`:**
    - Menyimpan seluruh konstanta warna dalam bentuk tuple `(light_hex, dark_hex)` sesuai tabel di `docs/DESIGN.md`.
+   - Warna channel histogram (`hist.*`) dan `accent.signal` untuk kanvas histogram diambil dari `HISTOGRAM_PALETTE` di `src/analytics/histogram.py`, bukan ditulis ulang.
    - Menyediakan helper `apply_theme(mode: "dark" | "light")` yang memanggil `ctk.set_appearance_mode(...)` serta memberi tahu widget kanvas histogram/viewport untuk render ulang sesuai tema aktif.
 
 2. **`src/ui/app.py` (Main Window & Controller Loop):**

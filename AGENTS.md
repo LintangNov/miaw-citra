@@ -42,7 +42,7 @@ Setiap kode UI (`src/ui/`) maupun teks dokumentasi/copywriting aplikasi harus me
 pip install -r requirements.txt
 
 # Menjalankan aplikasi desktop
-python src/main.py
+python -m src.main
 
 # Menjalankan semua unit test
 pytest -v

@@ -22,8 +22,8 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 - [ ] **T-1.1: Implementasi 4 metode Image Enhancement**
   - Acceptance: `brightness_contrast` (linear + contrast stretch), `negative`, `gamma` (berbasis LUT), dan `hist_equalization` (standard YCrCb + CLAHE) memenuhi kontrak `BaseProcessor`.
-  - Verify: `pytest tests/test_image_engine.py -k "enhancement"` lolos seluruh kasus.
-  - Files: `src/engine/enhancement.py`, `tests/test_image_engine.py`.
+  - Verify: `pytest tests/test_enhancement.py -v` lolos seluruh kasus.
+  - Files: `src/engine/enhancement.py`, `tests/test_enhancement.py`.
 
 - [x] **T-1.2: Implementasi `PipelineEngine` dan `METHOD_REGISTRY`**
   - Acceptance: Mendukung `add_step`, `remove_step`, `move_step` (naik/turun), `set_step_enabled`, `update_step_param`, dan `run()` secara berurutan; pipeline kosong mengembalikan frame asli tanpa error.
@@ -36,11 +36,11 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 - [ ] **T-2.1: Implementasi 4 metode Restoration, Convolution, & Segmentation**
   - Acceptance: `noise_filter` (simulasi noise opsional + Median/Gaussian/Mean), `sharpening` (Unsharp Mask + Laplacian), `edge_detection` (Canny/Sobel/Prewitt), dan `thresholding` (Otsu/Manual/Adaptive + metadata `otsu_threshold`) memenuhi kontrak `BaseProcessor`.
-  - Verify: `pytest tests/test_image_engine.py -k "restoration or segmentation"` lolos seluruh kasus.
-  - Files: `src/engine/restoration_seg.py`, `tests/test_image_engine.py`.
+  - Verify: `pytest tests/test_restoration_seg.py -v` lolos seluruh kasus.
+  - Files: `src/engine/restoration_seg.py`, `tests/test_restoration_seg.py`.
 
 - [ ] **T-2.2: Implementasi perhitungan & render cepat modul `histogram`**
-  - Acceptance: Menghitung histogram Grayscale & RGB (`cv2.calcHist`), statistik nyata (`mean`, `std`, `min`, `max`), merender kanvas `np.ndarray` untuk tema Light & Dark sesuai `docs/DESIGN.md`, menggambar garis vertikal marker `otsu_threshold`, serta menyediakan `render_empty_histogram`.
+  - Acceptance: Menghitung histogram Grayscale & RGB (`cv2.calcHist`), statistik nyata (`mean`, `std`, `min`, `max`), merender kanvas `np.ndarray` untuk tema Light & Dark memakai `HISTOGRAM_PALETTE` (sesuai `docs/DESIGN.md`), menggambar garis vertikal marker `otsu_threshold`, serta menyediakan `render_empty_histogram`.
   - Verify: `pytest tests/test_histogram.py -v` lolos semua test (akurasi jumlah piksel, citra konstan, benchmark `< 5 ms` per pasang Before/After).
   - Files: `src/analytics/histogram.py`, `tests/test_histogram.py`.
 
@@ -63,13 +63,13 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 ## Batch 2: Anggota 4 (`desktop-ui` CustomTkinter & Integrasi)
 
 - [ ] **T-4.1: Implementasi `src/ui/theme.py` sesuai `docs/DESIGN.md`**
-  - Acceptance: Seluruh token `black-pearl` Light & Dark mode, warna semantic, warna channel histogram, font `Segoe UI` / `Consolas`, dan helper `apply_theme` tersedia.
+  - Acceptance: Seluruh token `black-pearl` Light & Dark mode, warna semantic, warna channel histogram (impor dari `HISTOGRAM_PALETTE` di `src/analytics/histogram.py`), font `Segoe UI` / `Consolas`, dan helper `apply_theme` tersedia.
   - Verify: Kedua mode (`dark`, `light`) lolos pemeriksaan kontras di `docs/DESIGN.md` dan berjalan tanpa error atribut.
   - Files: `src/ui/theme.py`.
 
 - [ ] **T-4.2: Implementasi `viewport.py` dan `histogram_dock.py`**
   - Acceptance: Tampilan Before/After berdampingan dengan rasio aspek terjaga, bar transport video (Play/Pause/Seek/Loop), banner Empty/Loading/Error informatif, serta dock Histogram Before/After dengan toggle Grayscale/RGB dan metrik nyata (`Mean`, `Std`, `Otsu T`, `FPS`).
-  - Verify: Jalankan `python src/main.py`, cek state Empty saat startup, ubah tema Light <-> Dark, pastikan kanvas histogram dan teks terbaca jelas.
+  - Verify: Jalankan `python -m src.main`, cek state Empty saat startup, ubah tema Light <-> Dark, pastikan kanvas histogram dan teks terbaca jelas.
   - Files: `src/ui/viewport.py`, `src/ui/histogram_dock.py`.
 
 - [ ] **T-4.3: Implementasi `control_rail.py` (Single Mode + Pipeline Builder UI)**

@@ -56,8 +56,24 @@ class MediaError(Exception):
     pass
 ```
 
+### Kelas Sumber Input (dipanggil oleh `desktop-ui`)
+
+Ketiga kelas berbagi method dasar yang sama sehingga UI cukup memegang satu objek `source` aktif dan melakukan polling dari main thread lewat `after()`:
+
+| Method / Atribut | `PhotoSource(path)` | `VideoSource(path, live=False)` | `CameraSource(device_index=0)` |
+|---|---|---|---|
+| `source_type` | `"photo"` | `"video_file"` (atau `"live_video"` jika `live=True`) | `"live_camera"` |
+| `open() -> None` | Baca file, lempar `MediaError` jika gagal | Buka capture + mulai worker thread | Buka kamera + mulai worker thread |
+| `read_latest() -> np.ndarray \| None` | Frame preview BGR uint8 (sisi terpanjang <= `960px`) | Frame preview terbaru (<= `720px`), `None` jika belum ada frame baru | Frame preview terbaru (<= `720px`), `None` jika belum ada frame baru |
+| `info() -> MediaInfo` | Ya | Ya | Ya |
+| `close() -> None` | Bebaskan memori | Stop thread (`join(timeout=1.5)`) + `cap.release()` | Stop thread + `cap.release()` |
+| Kontrol tambahan | `original_full_bgr: np.ndarray` (untuk export resolusi penuh) | `play()`, `pause()`, `seek(frame_idx: int)`, `set_loop(enabled: bool)`, `is_playing: bool` | `freeze()`, `resume()`, `is_frozen: bool` |
+
+- `VideoSource(path, live=True)` adalah mode **Live Video**: otomatis `play()` setelah `open()` dan `loop` aktif sejak awal.
+- Downscale preview dilakukan di dalam kelas sumber, sehingga frame dari `read_latest()` siap langsung dikirim ke `image-engine` dan `histogram`.
+
 ### Aturan Threading & Performa
-- **Preview Scaling (Proxy Workflow):** Untuk menjaga responsivitas UI saat live kamera atau media beresolusi tinggi, `MediaController` melakukan downscale proposional (`cv2.INTER_AREA`) untuk frame preview dengan batas sisi terpanjang `720px` pada mode `video_file`, `live_camera`, dan `live_video`, serta `960px` pada mode `photo`. Sementara itu, **Export Foto** dan **Export Video** selalu memproses frame asli beresolusi penuh.
+- **Preview Scaling (Proxy Workflow):** Untuk menjaga responsivitas UI saat live kamera atau media beresolusi tinggi, setiap kelas sumber (`PhotoSource`, `VideoSource`, `CameraSource`) melakukan downscale proporsional di dalam `read_latest()` (`cv2.INTER_AREA`) untuk frame preview dengan batas sisi terpanjang `720px` pada mode `video_file`, `live_camera`, dan `live_video`, serta `960px` pada mode `photo`. Sementara itu, **Export Foto** dan **Export Video** selalu memproses frame asli beresolusi penuh.
 - **Resource Cleanup:** Memanggil `close()` atau mengganti sumber input wajib menghentikan worker thread dengan `threading.Event` (`join(timeout=1.5)`) dan memanggil `cap.release()` agar lampu webcam langsung mati dan tidak terjadi *handle leak*.
 - **Error Handling Jelas:** Jika kamera tidak terdeteksi, kamera sedang dipakai aplikasi lain, atau file video tidak memiliki frame yang bisa didekode, lempar `MediaError` dengan pesan Bahasa Indonesia yang spesifik (bukan crash diam-diam).
 

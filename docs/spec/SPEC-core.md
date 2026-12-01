@@ -29,13 +29,15 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # 3. Jalankan aplikasi desktop
-python src/main.py
+python -m src.main
 
 # 4. Jalankan seluruh unit test
 pytest -v
 
 # 5. Jalankan test per modul
-pytest tests/test_image_engine.py -v
+pytest tests/test_image_engine.py -v      # PipelineEngine & registry
+pytest tests/test_enhancement.py -v       # Metode 1-4
+pytest tests/test_restoration_seg.py -v   # Metode 5-8
 pytest tests/test_histogram.py -v
 pytest tests/test_media_io.py -v
 ```
@@ -86,7 +88,9 @@ proyek/
 │       └── histogram_dock.py   # Panel histogram Before/After & statistik
 └── tests/
     ├── conftest.py             # Fixture citra sintetis BGR/Grayscale
-    ├── test_image_engine.py
+    ├── test_image_engine.py    # PipelineEngine & METHOD_REGISTRY (Anggota 1)
+    ├── test_enhancement.py     # Metode 1-4 (Anggota 1)
+    ├── test_restoration_seg.py # Metode 5-8 (Anggota 2)
     ├── test_histogram.py
     └── test_media_io.py
 ```
@@ -124,7 +128,8 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
 
 - **Framework:** `pytest`
 - **Cakupan Wajib:**
-  - `tests/test_image_engine.py`: Uji seluruh 8 metode (rentang output `0..255`, shape sama, `dtype=uint8`), uji parameter batas (*edge cases*), dan uji `PipelineEngine` (urutan eksekusi berbeda menghasilkan output sesuai urutan, langkah nonaktif dilewati, pipeline kosong mengembalikan frame asli).
+  - `tests/test_enhancement.py` (Anggota 1) dan `tests/test_restoration_seg.py` (Anggota 2): Uji masing-masing 4 metode (rentang output `0..255`, shape sama, `dtype=uint8`) dan parameter batas (*edge cases*). Dipisah per pemilik agar tidak terjadi konflik merge pada file test yang sama.
+  - `tests/test_image_engine.py`: Uji `PipelineEngine` dan `METHOD_REGISTRY` (urutan eksekusi berbeda menghasilkan output sesuai urutan, langkah nonaktif dilewati, pipeline kosong mengembalikan frame asli).
   - `tests/test_histogram.py`: Uji `cv2.calcHist` untuk Grayscale (total frekuensi == `H * W`) dan RGB, akurasi `mean` / `std`, kembalian nilai `otsu_threshold`, dan dimensi kanvas render Light/Dark mode.
   - `tests/test_media_io.py`: Uji baca/tulis foto sementara, baca video sintetis (menggunakan `cv2.VideoWriter` di `tmp_path`), kontrol seek/pause, serta penanganan error saat file atau indeks kamera tidak valid.
 - **Verifikasi UI:** Karena `tkinter`/`customtkinter` bergantung pada window manager, verifikasi UI dilakukan melalui uji klik manual (*click-through*) pada Light dan Dark mode untuk semua 4 input dan kedua mode (Single dan Pipeline).
@@ -138,7 +143,7 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
   - Lepaskan resource `cv2.VideoCapture` dan `cv2.VideoWriter` saat ganti sumber input atau menutup aplikasi.
 - **Ask first:**
   - Menambah dependensi baru ke `requirements.txt` di luar `customtkinter`, `opencv-python`, `numpy`, `pillow`, dan `pytest`.
-  - Mengubah kontrak struktur data antar modul (`BaseProcessor`, `PipelineStep`, `HistogramData`, `MediaFrame`).
+  - Mengubah kontrak struktur data antar modul (`BaseProcessor`, `PipelineStep`, `HistogramData`, `MediaInfo`, kelas sumber di `src/io/sources.py`).
   - Mengubah atau menambah metode di luar 8 metode yang sudah disepakati.
 - **Never:**
   - Mengimpor `customtkinter` atau `tkinter` di dalam `src/engine/`, `src/analytics/`, atau `src/io/`.
@@ -148,7 +153,7 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
 
 ## Success Criteria
 
-1. Aplikasi desktop berjalan di Windows melalui `python src/main.py` tanpa error di konsol.
+1. Aplikasi desktop berjalan di Windows melalui `python -m src.main` tanpa error di konsol.
 2. Keempat sumber input (Upload Foto, Upload Video, Live Kamera, Live Video dengan slider parameter langsung) berfungsi penuh dan stabil saat berganti input.
 3. Seluruh 8 metode menghasilkan output visual yang benar dan dapat digabungkan serta diatur urutannya di Pipeline Builder.
 4. Histogram Before & After tampil di semua fitur (Single dan Pipeline) serta update secara real-time saat video atau kamera berjalan.

@@ -30,12 +30,37 @@ class HistogramStats:
 class HistogramData:
     """Data histogram bin 0..255 untuk mode Grayscale dan RGB."""
 
-    luma_bins: np.ndarray      # shape (256,), dtype float32 (normalisasi 0.0..1.0 atau count)
+    luma_bins: np.ndarray      # shape (256,), dtype float32, berisi count mentah (sum == H * W)
     r_bins: np.ndarray         # shape (256,)
     g_bins: np.ndarray         # shape (256,)
     b_bins: np.ndarray         # shape (256,)
     stats: HistogramStats
 ```
+
+Semua bin berisi jumlah piksel mentah (bukan dinormalisasi). Normalisasi tinggi kurva hanya dilakukan di dalam fungsi render.
+
+### Signature Fungsi Publik (`src/analytics/histogram.py`)
+
+```python
+HistogramMode = Literal["grayscale", "rgb"]
+ThemeName = Literal["light", "dark"]
+
+def compute_histogram(frame_bgr: np.ndarray, otsu_threshold: int | None = None) -> HistogramData: ...
+
+def render_histogram_image(
+    data: HistogramData,
+    width: int,
+    height: int,
+    mode: HistogramMode = "grayscale",
+    theme: ThemeName = "dark",
+) -> np.ndarray: ...  # RGB uint8, shape (height, width, 3)
+
+def render_empty_histogram(width: int, height: int, theme: ThemeName = "dark") -> np.ndarray: ...
+```
+
+### Palet Warna (Satu Sumber)
+
+`histogram.py` mendefinisikan konstanta `HISTOGRAM_PALETTE: dict[ThemeName, dict[str, str]]` berisi hex `background`, `axis`, `text`, `luma`, `red`, `green`, `blue`, dan `signal` untuk tema `light` dan `dark`, sesuai tabel token di `docs/DESIGN.md`. `src/ui/theme.py` mengimpor konstanta ini (arah `ui -> analytics` diperbolehkan) dan tidak menyalin ulang nilainya, agar warna kurva di kanvas dan warna widget UI tidak bisa berbeda.
 
 ## Functional Requirements
 
