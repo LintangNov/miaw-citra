@@ -6,49 +6,46 @@ Referensi Desain Wajib: `docs/DESIGN.md`
 
 ## Objective
 
-Menyediakan antarmuka desktop responsif berbasis `CustomTkinter` yang menyatukan 4 sumber input, 8 metode pengolahan citra (mode tunggal dan mode Pipeline Builder), tampilan Before/After dengan gaya desktop light mode, serta panel Histogram Before & After yang selalu aktif.
+Menyediakan antarmuka desktop berbasis `CustomTkinter` bergaya aplikasi Windows modern (light mode, abu-abu lembut, satu warna slate) yang menyatukan 4 sumber input, 8 metode pengolahan citra (satu metode atau pipeline berbentuk layer), tampilan Asli/Hasil, dan histogram Asli/Hasil yang selalu tampil. Harus mudah dipakai orang awam termasuk orang tua: buka foto, klik kartu metode, geser slider.
 
 ## Architecture & Components
 
-1. **`src/ui/theme.py`:**
-   - Menyimpan seluruh konstanta warna light mode (satu hex per token) sesuai tabel di `docs/DESIGN.md`.
-   - Warna channel histogram (`hist.*`) dan `accent.signal` untuk kanvas histogram diambil dari `HISTOGRAM_PALETTE` di `src/analytics/histogram.py`, bukan ditulis ulang.
-   - Menyediakan helper `apply_theme()` yang memanggil `ctk.set_appearance_mode("light")` sekali saat aplikasi mulai. Tidak ada toggle tema.
+1. **`src/ui/theme.py`:** Token warna sesuai `docs/DESIGN.md` bagian 2, font, gaya widget, `apply_theme()` (light mode), dan helper fokus keyboard yang hanya menampilkan cincin fokus saat navigasi `Tab`.
 
-2. **`src/ui/app.py` (Main Window & Controller Loop):**
-   - Ukuran awal window: `1280x800` (minimum `1024x680`) agar viewport Before/After dan Histogram Dock selalu muat proporsional tanpa bertumpuk.
-   - Menjalankan loop polling UI ringan (`self.after(16, ...)` / ~60Hz check) untuk menarik frame terbaru dari `media-io`, menjalankannya ke `image-engine`, menghitung/merender `histogram`, lalu memperbarui label gambar.
-   - Menghindari penumpukan antrean frame dengan memproses hanya frame terbaru yang tersedia.
+2. **`src/ui/icons.py`:** Glyph `Segoe Fluent Icons` (fallback `Segoe MDL2 Assets`) sebagai `CTkImage` 16px, hanya untuk sumber input, `Simpan hasil`, `Putar`/`Jeda`, dan tanda error/info.
 
-3. **`src/ui/control_rail.py` (Panel Kiri, 310px):**
-   - **Pemilih Mode Operasi:** Segmented button `Metode Tunggal` | `Pipeline Builder`.
-   - **Mode Metode Tunggal:** Dropdown pilihan 8 metode + daftar slider/checkbox/pilihan dinamis yang otomatis dibuat dari `BaseProcessor.params_schema` + tombol `Reset Parameter`.
-   - **Mode Pipeline Builder:**
-     - Dropdown pilih metode + tombol `Tambah Langkah`.
-     - Daftar kartu langkah berurutan (`CTkScrollableFrame`), masing-masing menampilkan: nomor urut (`1.`, `2.`, ...), nama metode, checkbox aktif/nonaktif, tombol `Naik`, tombol `Turun`, tombol `Hapus`, dan kontrol parameter milik langkah tersebut.
-     - Tombol `Kosongkan Pipeline`.
+3. **`src/ui/widgets.py`:**
+   - `SegmentedPill`: digambar di `tkinter.Canvas`; seleksi putih bergeser dengan animasi ease-out 160ms; bisa dipilih dengan klik atau panah kiri/kanan.
+   - `animate()`: helper animasi ringan berbasis `after()` (ease-out, ~60 fps) tanpa dependensi.
+   - Baris parameter dari `ParamSpec`: label + kotak nilai yang bisa diketik + slider; pilihan <= 3 sebagai `SegmentedPill`, lebih dari 3 sebagai menu; boolean sebagai switch.
 
-4. **`src/ui/viewport.py` (Area Tengah):**
-   - Header sumber input & aksi: tombol pilih input (`Unggah Foto`, `Unggah Video`, `Live Kamera`, `Live Video`), indikator status teks (`EMPTY`, `LOADING`, `LIVE`, `PLAYING`, `PAUSED`, `ERROR`), dan tombol `Simpan Hasil`.
-   - Dua panel berdampingan dengan rasio aspek gambar terjaga: **Citra Asli (Before)** dan **Hasil Olahan (After)**.
-   - Bar kontrol transport video (tampil aktif saat mode `Upload Video`, `Live Video`, atau `Freeze` kamera): Play/Pause, Seek Slider, timestamp `00:00 / 00:00`, dan checkbox `Loop`.
-   - Banner error inline ketika `MediaError` atau error export terjadi, lengkap dengan penyebab dan tombol pemulihan.
+4. **`src/ui/filedrop.py`:** Drag-and-drop file dari Windows Explorer ke window memakai API Windows (`DragAcceptFiles`, `WM_DROPFILES`) lewat `ctypes`, tanpa dependensi baru. Di luar Windows fungsi ini tidak melakukan apa-apa.
 
-5. **`src/ui/histogram_dock.py` (Panel Bawah, 210px):**
-   - Header dock: Segmented toggle `Grayscale` | `RGB`, label `Ambang Otsu T: ...` (tampil saat aktif), dan metrik nyata (`FPS`, `Resolusi`, `Waktu Proses ms`).
-   - Dua kanvas gambar histogram berdampingan: **Histogram Before** dan **Histogram After**, beserta ringkasan angka `Mean` dan `Std Dev` masing-masing di bawah kanvas.
+5. **`src/ui/app.py`:** Window `1280x800` (minimum `1024x680`, maximized jika layar lebih kecil). Saat dibuka langsung di mode Foto. Loop `after(16, ...)` menarik frame hanya jika `info().current_frame` berubah. Buka sumber dan export di thread latar.
+
+6. **`src/ui/viewport.py`:**
+   - `TopBar`: pill sumber (memilih mode, tidak langsung membuka dialog), menu indeks kamera saat Kamera aktif, tombol `Simpan hasil`.
+   - `CanvasArea`: panel `Asli` dan `Hasil` (berdampingan, menumpuk vertikal jika lebar tengah < 720px), drop zone di `Asli` saat kosong (`Pilih foto` / `Pilih video` / `Nyalakan kamera` + teks seret file), tombol `Ganti` saat media terbuka, banner error, bar transport.
+   - `StatusBar`: status teks, resolusi, waktu proses, FPS, Otsu T.
+
+7. **`src/ui/control_rail.py`:**
+   - `MethodSidebar` (kiri, 264px): kartu metode 2 kolom per kategori; nama panjang dibungkus.
+   - `Inspector` (kanan, 300px): pill `Satu metode | Pipeline`; daftar `Layer` (pegangan drag, nomor, nama, switch) yang bisa diurutkan dengan drag beranimasi atau `Alt+Up`/`Alt+Down`; judul metode/layer yang membungkus; baris aksi (`Reset`, `Hapus layer`); baris parameter.
+
+8. **`src/ui/histogram_dock.py`:** Panel histogram dengan pill `Grayscale | RGB`, kanvas `Asli` dan `Hasil`, ringkasan `Mean`/`Std`.
 
 ## Mandatory Interaction & Anti-Slop Requirements (Mode: DURING)
 
-- Semua kontrol yang dapat diklik wajib memakai `cursor="hand2"` saat aktif.
-- Tidak ada kontrol mati: setiap tombol dan opsi menu wajib terhubung ke handler nyata.
-- Setiap widget mengikuti token warna light mode dari `docs/DESIGN.md` dan tidak memakai `#117db8` sebagai teks kecil.
-- Dukungan shortcut keyboard (`Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc`) dan urutan `Tab` yang logis.
-- State **Empty**, **Loading**, dan **Error** wajib hadir dengan pesan informatif dan aksi selanjutnya.
+- Semua kontrol aktif memakai `cursor="hand2"` dan bisa dijangkau `Tab`; cincin fokus hanya muncul saat navigasi keyboard.
+- Tidak ada kontrol mati. Tidak ada teks atau kontrol yang bertumpuk pada `1024x680` hingga layar penuh.
+- Warna hanya dari token `docs/DESIGN.md`; tidak ada hex langsung di file UI selain `theme.py`.
+- Shortcut `Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc`, `Alt+Up`, `Alt+Down` berfungsi.
+- State Empty, Loading, dan Error hadir dengan pesan jelas dan aksi berikutnya.
 
 ## Success Criteria
 
-1. Seluruh komponen, termasuk background gambar histogram dan warna kurva, memakai token light mode dan terbaca jelas tanpa teks buram.
-2. Mengubah urutan langkah di Pipeline Builder langsung memperbarui preview After dan Histogram After pada foto maupun video/kamera yang sedang berjalan.
-3. Resize window antara `1024x680` hingga layar penuh tetap menjaga proporsi gambar Before/After tanpa terpotong.
-4. Uji klik manual seluruh tombol, slider, mode input, dan shortcut keyboard berjalan tanpa exception di terminal.
+1. Seluruh teks lolos kontras AA terhadap latarnya sesuai `docs/DESIGN.md`.
+2. Memilih kartu metode, menggeser slider, atau men-drag layer langsung memperbarui Hasil dan histogram Hasil.
+3. Resize window menjaga proporsi gambar dan tidak membuat elemen bertumpuk.
+4. Membuka foto lewat tombol maupun drag-and-drop berhasil, termasuk path dengan spasi.
+5. Uji klik seluruh kontrol dan shortcut berjalan tanpa exception di terminal.

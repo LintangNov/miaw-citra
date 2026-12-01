@@ -82,9 +82,12 @@ proyek/
 │   └── ui/                     # Modul desktop-ui (CustomTkinter)
 │       ├── __init__.py
 │       ├── theme.py            # Token warna dari docs/DESIGN.md
+│       ├── icons.py            # Ikon Segoe Fluent Icons (tanpa unduhan)
+│       ├── widgets.py          # SegmentedPill beranimasi, animate(), baris parameter
+│       ├── filedrop.py         # Drag-and-drop file Windows via ctypes
 │       ├── app.py              # Window utama & integrasi controller
-│       ├── control_rail.py     # Panel Single Method & Pipeline Builder
-│       ├── viewport.py         # Panel Before/After & transport video
+│       ├── control_rail.py     # Kartu metode & Inspector (Satu metode / Layer)
+│       ├── viewport.py         # Top bar, kanvas Asli/Hasil, transport, status bar
 │       └── histogram_dock.py   # Panel histogram Before/After & statistik
 └── tests/
     ├── conftest.py             # Fixture citra sintetis BGR/Grayscale
