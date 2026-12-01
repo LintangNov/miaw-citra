@@ -34,15 +34,17 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 ## Batch 1B: Anggota 2 (`image-engine` Bagian 2 + `histogram`)
 
-- [ ] **T-2.1: Implementasi 4 metode Restoration, Convolution, & Segmentation**
+- [x] **T-2.1: Implementasi 4 metode Restoration, Convolution, & Segmentation**
   - Acceptance: `noise_filter` (simulasi noise opsional + Median/Gaussian/Mean), `sharpening` (Unsharp Mask + Laplacian), `edge_detection` (Canny/Sobel/Prewitt), dan `thresholding` (Otsu/Manual/Adaptive + metadata `otsu_threshold`) memenuhi kontrak `BaseProcessor`.
   - Verify: `pytest tests/test_restoration_seg.py -v` lolos seluruh kasus.
   - Files: `src/engine/restoration_seg.py`, `tests/test_restoration_seg.py`.
+  - Hasil 2026-12-01: 120 test metode, validasi, dan integrasi pipeline lolos pada Python 3.13.3. Belum commit; verifikasi keseluruhan masih memiliki kegagalan benchmark T-2.2.
 
 - [ ] **T-2.2: Implementasi perhitungan & render cepat modul `histogram`**
   - Acceptance: Menghitung histogram Grayscale & RGB (`cv2.calcHist`), statistik nyata (`mean`, `std`, `min`, `max`), merender kanvas `np.ndarray` untuk tema Light & Dark memakai `HISTOGRAM_PALETTE` (sesuai `docs/DESIGN.md`), menggambar garis vertikal marker `otsu_threshold`, serta menyediakan `render_empty_histogram`.
   - Verify: `pytest tests/test_histogram.py -v` lolos semua test (akurasi jumlah piksel, citra konstan, benchmark `< 5 ms` per pasang Before/After).
   - Files: `src/analytics/histogram.py`, `tests/test_histogram.py`.
+  - Status 2026-12-01: Implementasi dan 49 test fungsional histogram selesai; hasil render Light/Dark, Grayscale/RGB, dan Empty sudah diinspeksi. T-2.2 tetap terbuka karena 3 dari 12 benchmark pada verifikasi penuh melewati batas rata-rata 5 ms. Rincian pengukuran tersedia di `docs/spec/SPEC-histogram.md`.
 
 ---
 

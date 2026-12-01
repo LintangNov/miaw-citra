@@ -130,6 +130,16 @@ Semua metode menerima `frame_bgr: np.ndarray` (`uint8`, shape `(H, W, 3)`) dan w
   - `threshold`: int (`0` s.d. `255`, step `1`), default `127` (dipakai pada mode `"manual"`)
   - `invert`: bool, default `False`
 
+### Detail Implementasi Metode 5-8 (T-2.1)
+
+- `restoration_seg.get_processors()` menyediakan instance keempat metode untuk discovery registry yang sudah tersedia.
+- Parameter yang tidak diberikan memakai default pada `ParamSpec`. Nama parameter asing, tipe tidak sesuai, angka non-finite, nilai di luar rentang, dan ukuran kernel genap ditolak dengan `ValueError`. `step` float adalah interval kontrol UI; nilai float di dalam rentang tetap diterima. Canny mensyaratkan `low_thresh <= high_thresh`.
+- Frame grayscale dinormalisasi menjadi BGR; angka real non-uint8 di-clip ke `0..255` sebelum konversi. Frame kosong, bentuk tidak sesuai, tipe nonnumerik/kompleks, dan nilai non-finite ditolak. Input tidak dimutasi.
+- Salt & Pepper memilih `round(noise_amount * H * W)` piksel unik, dibagi antara hitam dan putih pada semua channel. Gaussian memakai mean `0` dan simpangan baku `255 * noise_amount` per channel. Noise baru dihasilkan setiap pemanggilan; pengujian mengendalikan generator acak tanpa menambah parameter publik.
+- Laplacian mencampur citra sumber dan hasil kernel sharpening dengan bobot `strength`: `f + strength * (sharpened - f)`, lalu clipping. Kekuatan nol mengembalikan salinan citra sumber.
+- Adaptive Gaussian memakai `C=2` dan ukuran blok ganjil terbesar hingga `11` yang muat pada sisi terpendek. Untuk sisi kurang dari 3 piksel, blok tetap `3` dengan replikasi batas OpenCV. Parameter ini konstanta internal.
+- Hanya mode Otsu yang menghasilkan metadata `otsu_threshold`; mode manual/adaptive tidak memiliki nilai ambang Otsu global.
+
 ## Pipeline Builder Contract (`src/engine/pipeline.py`)
 
 `PipelineEngine` mengelola daftar `list[PipelineStep]` secara berurutan:
