@@ -1,7 +1,9 @@
-"""Area tengah desktop-ui: bilah sumber input, panel Before/After, banner, dan transport video."""
+"""Top bar, kanvas Asli/Hasil (drop zone, banner, transport), dan status bar."""
 
 from __future__ import annotations
 
+import tkinter as tk
+import tkinter.font as tkfont
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 
@@ -11,19 +13,28 @@ import numpy as np
 from PIL import Image
 
 from src.ui import theme
+from src.ui.icons import icon
+from src.ui.widgets import SegmentedPill, rounded_rect, scaling_of
 
 InputKind = Literal["photo", "video_file", "live_camera", "live_video"]
 TransportKind = Literal["video", "camera"]
-Status = Literal["EMPTY", "LOADING", "FOTO", "LIVE", "PLAYING", "PAUSED", "EXPORT", "ERROR"]
 
-EMPTY_MESSAGE = (
-    "Pilih sumber input di bilah atas: unggah foto, unggah video, atau aktifkan live kamera."
-)
+SOURCES: list[tuple[str, str, str]] = [
+    ("photo", "Foto", "photo"),
+    ("video_file", "Video", "video"),
+    ("live_camera", "Kamera", "camera"),
+    ("live_video", "Live Video", "live"),
+]
+DROP_TEXT: dict[str, tuple[str, str, str]] = {
+    "photo": ("Tambahkan foto", "Pilih foto", "atau seret file foto ke sini"),
+    "video_file": ("Tambahkan video", "Pilih video", "atau seret file video ke sini"),
+    "live_video": ("Tambahkan video", "Pilih video", "Video diputar berulang sambil kamu mengatur metode"),
+    "live_camera": ("Kamera belum menyala", "Nyalakan kamera", "Pilih nomor kamera di bilah atas bila ada lebih dari satu"),
+}
 
 
-# --- Helper gambar -------------------------------------------------------------
+# --- Helper gambar ---------------------------------------------------------------
 def fit_size(src_w: int, src_h: int, box_w: int, box_h: int) -> tuple[int, int]:
-    """Ukuran terbesar yang muat di dalam kotak dengan rasio aspek sumber terjaga."""
     if src_w <= 0 or src_h <= 0 or box_w <= 1 or box_h <= 1:
         return 0, 0
     scale = min(box_w / src_w, box_h / src_h)
@@ -31,7 +42,6 @@ def fit_size(src_w: int, src_h: int, box_w: int, box_h: int) -> tuple[int, int]:
 
 
 def rgb_to_ctk_image(rgb: np.ndarray, widget: Any, box_w: int, box_h: int) -> ctk.CTkImage | None:
-    """Mengubah array RGB uint8 menjadi CTkImage yang pas di kotak `box_w x box_h` piksel layar."""
     height, width = rgb.shape[:2]
     target_w, target_h = fit_size(width, height, box_w, box_h)
     if target_w == 0:
@@ -57,39 +67,83 @@ def format_time(seconds: float) -> str:
 
 
 class ImageHolder(ctk.CTkFrame):
-    """Kotak tampilan gambar. Label diletakkan dengan `place` agar ukuran gambar tidak mendorong layout."""
+    """Kotak gambar. Label diletakkan dengan `place` agar ukuran gambar tidak mendorong layout.
 
-    def __init__(
-        self,
-        master: Any,
-        fg_color: str = theme.BG_SUBTLE,
-        on_resize: Callable[[], None] | None = None,
-    ) -> None:
-        super().__init__(master, fg_color=fg_color, corner_radius=theme.RADIUS_BADGE)
-        # Teks dan gambar memakai label terpisah: CTkLabel tidak bisa melepas gambar
-        # dengan `image=None`, jadi label gambar cukup disembunyikan.
-        self._text_label = ctk.CTkLabel(self, text="", **theme.label_style("muted"))
+    Teks dan gambar memakai label terpisah karena CTkLabel tidak bisa melepas gambar
+    lewat `image=None`. Kotak ini juga bisa menampilkan drop zone.
+    """
+
+    def __init__(self, master: Any, fg_color: str = theme.BG_WINDOW, on_resize: Callable[[], None] | None = None) -> None:
+        super().__init__(master, fg_color=fg_color, corner_radius=theme.RADIUS_CONTROL)
+        self._bg = fg_color
+        self._text_label = ctk.CTkLabel(self, text="", **theme.label("muted"))
         self._image_label = ctk.CTkLabel(self, text="")
         self._text_label.place(relx=0.5, rely=0.5, anchor="center")
         self._image: ctk.CTkImage | None = None
         self._rgb: np.ndarray | None = None
         self._resize_job: str | None = None
         self._resize_callback = on_resize
+        self._drop: dict[str, Any] | None = None
+        self._drop_canvas: tk.Canvas | None = None
+        self._drop_button: ctk.CTkButton | None = None
         self.bind("<Configure>", self._on_resize, add="+")
 
     def pixel_size(self) -> tuple[int, int]:
-        """Ukuran area gambar dalam piksel layar."""
         return max(1, self.winfo_width() - 4), max(1, self.winfo_height() - 4)
 
     def show_text(self, text: str) -> None:
+        self.hide_dropzone()
         self._rgb = None
         self._image_label.place_forget()
         self._text_label.configure(text=text)
         self._text_label.place(relx=0.5, rely=0.5, anchor="center")
 
     def show_rgb(self, rgb: np.ndarray) -> None:
+        self.hide_dropzone()
         self._rgb = rgb
         self._render()
+
+    def show_dropzone(self, title: str, button_text: str, caption: str, on_click: Callable[[], None]) -> None:
+        """Area kosong bergaris putus-putus dengan tombol utama dan teks seret file."""
+        self._rgb = None
+        self._image_label.place_forget()
+        self._text_label.place_forget()
+        self._drop = {"title": title, "caption": caption}
+        if self._drop_canvas is None:
+            self._drop_canvas = tk.Canvas(self, bg=self._bg, highlightthickness=0, bd=0)
+            self._drop_canvas.bind("<Configure>", lambda _e: self._paint_dropzone())
+            self._drop_button = ctk.CTkButton(self, text=button_text, width=140, **theme.primary_button())
+            theme.make_focusable(self._drop_button)
+        self._drop_button.configure(text=button_text, command=on_click)
+        self._drop_canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self._drop_button.place(relx=0.5, rely=0.5, anchor="center")
+        self._drop_button.lift()
+        self._paint_dropzone()
+
+    def hide_dropzone(self) -> None:
+        self._drop = None
+        if self._drop_canvas is not None:
+            self._drop_canvas.place_forget()
+            self._drop_button.place_forget()
+
+    def _paint_dropzone(self) -> None:
+        canvas, drop = self._drop_canvas, self._drop
+        if canvas is None or drop is None:
+            return
+        s = scaling_of(self)
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        canvas.delete("all")
+        inset = 10 * s
+        rounded_rect(canvas, inset, inset, width - inset, height - inset, theme.RADIUS * s,
+                     fill=theme.BG_SURFACE, outline=theme.BORDER_CONTROL, dash=(6, 4), width=1)
+        family = theme.font_body().cget("family")
+        title_font = tkfont.Font(family=family, size=-round(14 * s), weight="bold")
+        caption_font = tkfont.Font(family=family, size=-round(12 * s))
+        wrap = max(80, width - 60 * s)
+        canvas.create_text(width / 2, height / 2 - 42 * s, text=drop["title"], fill=theme.TEXT_PRIMARY,
+                           font=title_font, width=wrap, justify="center")
+        canvas.create_text(width / 2, height / 2 + 40 * s, text=drop["caption"], fill=theme.TEXT_MUTED,
+                           font=caption_font, width=wrap, justify="center")
 
     def _render(self) -> None:
         if self._rgb is None:
@@ -105,9 +159,9 @@ class ImageHolder(ctk.CTkFrame):
     def _on_resize(self, _event: Any) -> None:
         if self._resize_job is not None:
             self.after_cancel(self._resize_job)
-        self._resize_job = self.after(60, self._render_after_resize)
+        self._resize_job = self.after(60, self._after_resize)
 
-    def _render_after_resize(self) -> None:
+    def _after_resize(self) -> None:
         self._resize_job = None
         if self._resize_callback is not None:
             self._resize_callback()
@@ -115,313 +169,276 @@ class ImageHolder(ctk.CTkFrame):
             self._render()
 
 
-# --- Bilah sumber input ----------------------------------------------------------
-class InputHeader(ctk.CTkFrame):
-    """Bilah atas: judul, 4 tombol sumber input, pilihan kamera, status, dan tombol Simpan Hasil."""
+# --- Top bar -----------------------------------------------------------------------
+class TopBar(ctk.CTkFrame):
+    """Kiri: pill sumber + menu kamera saat Kamera aktif. Kanan: Simpan hasil."""
 
-    def __init__(
-        self,
-        master: Any,
-        on_select_input: Callable[[InputKind], None],
-        on_save: Callable[[], None],
-    ) -> None:
-        super().__init__(master, **theme.panel_style())
-        self._on_select_input = on_select_input
+    def __init__(self, master: Any, on_select_input: Callable[[InputKind], None],
+                 on_camera_change: Callable[[], None], on_save: Callable[[], None]) -> None:
+        super().__init__(master, height=theme.TOP_BAR_HEIGHT, corner_radius=0, fg_color=theme.BG_SURFACE)
+        self.grid_propagate(False)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(2, weight=1)
 
-        title = ctk.CTkLabel(self, text="miaw-citra", **theme.label_style("title"))
-        title.grid(row=0, column=0, padx=(theme.PANEL_PAD, 20), pady=theme.PANEL_PAD)
-
-        source_label = ctk.CTkLabel(self, text="Sumber:", **theme.label_style("muted"))
-        source_label.grid(row=0, column=1, padx=(0, theme.ROW_GAP))
-
-        self._input_buttons: dict[InputKind, ctk.CTkButton] = {}
-        labels: list[tuple[InputKind, str]] = [
-            ("photo", "Unggah Foto"),
-            ("video_file", "Unggah Video"),
-            ("live_camera", "Live Kamera"),
-            ("live_video", "Live Video"),
-        ]
-        for index, (kind, text) in enumerate(labels):
-            button = ctk.CTkButton(
-                self,
-                text=text,
-                width=112,
-                command=lambda k=kind: self._on_select_input(k),
-                **theme.secondary_button_style(),
-            )
-            button.grid(row=0, column=2 + index, padx=(0, 6))
-            theme.make_focusable(button)
-            self._input_buttons[kind] = button
+        self.sources = SegmentedPill(
+            self, SOURCES, command=lambda kind: on_select_input(kind),  # type: ignore[arg-type]
+            value="photo", fill=False, equal_width=True, segment_padding=20, height=36,
+        )
+        self.sources.grid(row=0, column=0, padx=(theme.PAD, theme.GAP))
 
         self.camera_menu = ctk.CTkOptionMenu(
-            self,
-            values=["Kamera 0", "Kamera 1", "Kamera 2", "Kamera 3"],
-            width=104,
-            **theme.option_menu_style(),
+            self, values=[f"Kamera {i}" for i in range(4)], width=110,
+            command=lambda _v: on_camera_change(), **theme.option_menu(),
         )
-        self.camera_menu.grid(row=0, column=6, padx=(0, theme.ROW_GAP))
         theme.make_focusable(self.camera_menu, activate=self.camera_menu._open_dropdown_menu)
 
-        self.grid_columnconfigure(7, weight=1)
-
-        status_box = ctk.CTkFrame(self, fg_color="transparent")
-        status_box.grid(row=0, column=8, padx=theme.ROW_GAP)
-        self._status_dot = ctk.CTkFrame(
-            status_box, width=10, height=10, corner_radius=5, fg_color=theme.BORDER_CONTROL
-        )
-        self._status_dot.grid(row=0, column=0, padx=(0, 6))
-        self._status_label = ctk.CTkLabel(
-            status_box, text="EMPTY", width=96, anchor="w", **theme.label_style("mono")
-        )
-        self._status_label.grid(row=0, column=1)
-
         self.save_button = ctk.CTkButton(
-            self, text="Simpan Hasil", width=120, command=on_save, **theme.primary_button_style()
+            self, text="Simpan hasil", image=icon("save", theme.ACTION_PRIMARY_FG), compound="left",
+            width=136, command=on_save, **theme.primary_button(),
         )
-        self.save_button.grid(row=0, column=9, padx=(0, theme.PANEL_PAD))
+        self.save_button.grid(row=0, column=3, padx=theme.PAD)
         theme.make_focusable(self.save_button)
-        theme.set_primary_enabled(self.save_button, False)
+        self.set_save_enabled(False)
 
     @property
     def camera_index(self) -> int:
         return int(self.camera_menu.get().split()[-1])
 
-    def set_active_input(self, kind: InputKind | None) -> None:
-        for button_kind, button in self._input_buttons.items():
-            style = (
-                theme.selected_button_style()
-                if button_kind == kind
-                else theme.secondary_button_style()
-            )
-            style.pop("font", None)
-            style.pop("height", None)
-            button.configure(**style)
-
-    def set_status(self, status: Status, detail: str = "") -> None:
-        """Menampilkan status teks + titik warna. Status tidak hanya dibedakan lewat warna."""
-        dot_color = {
-            "LIVE": theme.ACCENT_SIGNAL,
-            "PLAYING": theme.ACCENT_SIGNAL,
-            "EXPORT": theme.ACCENT_SIGNAL,
-            "ERROR": theme.STATUS_ERROR,
-        }.get(status, theme.BORDER_CONTROL)
-        text_color = theme.STATUS_ERROR if status == "ERROR" else theme.TEXT_MUTED
-        self._status_dot.configure(fg_color=dot_color)
-        self._status_label.configure(text=f"{status} {detail}".strip(), text_color=text_color)
+    def set_active_input(self, kind: InputKind) -> None:
+        self.sources.set(kind)
+        if kind == "live_camera":
+            self.camera_menu.grid(row=0, column=1)
+        else:
+            self.camera_menu.grid_remove()
 
     def set_save_enabled(self, enabled: bool) -> None:
         theme.set_primary_enabled(self.save_button, enabled)
+        self.save_button.configure(image=icon("save", theme.ACTION_PRIMARY_FG if enabled else theme.TEXT_DISABLED))
 
 
-# --- Panggung viewport ------------------------------------------------------------
-class ViewportStage(ctk.CTkFrame):
-    """Banner pesan, dua panel Before/After, empty state, dan bar transport video/kamera."""
+# --- Kanvas ---------------------------------------------------------------------------
+class CanvasArea(ctk.CTkFrame):
+    """Banner, panel Asli/Hasil (responsive), drop zone, dan bar transport."""
 
     def __init__(
         self,
         master: Any,
-        on_select_input: Callable[[InputKind], None],
+        on_add_media: Callable[[], None],
+        on_replace: Callable[[], None],
         on_play_pause: Callable[[], None],
         on_seek: Callable[[int], None],
         on_loop: Callable[[bool], None],
     ) -> None:
-        super().__init__(master, fg_color="transparent")
+        super().__init__(master, corner_radius=0, fg_color=theme.BG_WINDOW)
+        self._on_add_media = on_add_media
         self._on_seek = on_seek
+        self._on_loop = on_loop
         self._seek_dragging = False
         self._total_frames = 0
         self._fps = 0.0
-
+        self._loop = False
+        self._stacked: bool | None = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        # Banner pesan (error atau info), disembunyikan default.
-        self._banner = ctk.CTkFrame(
-            self, fg_color=theme.STATUS_ERROR_BG, border_color=theme.STATUS_ERROR,
-            border_width=1, corner_radius=theme.RADIUS_BUTTON,
-        )
-        self._banner.grid_columnconfigure(0, weight=1)
-        self._banner_label = ctk.CTkLabel(
-            self._banner, text="", anchor="w", justify="left", wraplength=640,
-            **theme.label_style("body"),
-        )
-        self._banner_label.grid(row=0, column=0, sticky="w", padx=theme.PANEL_PAD, pady=theme.ROW_GAP)
+        # Banner pesan.
+        self._banner = ctk.CTkFrame(self, fg_color=theme.BG_SURFACE, border_color=theme.TEXT_PRIMARY,
+                                    border_width=1, corner_radius=theme.RADIUS)
+        self._banner.grid_columnconfigure(1, weight=1)
+        self._banner_icon = ctk.CTkLabel(self._banner, text="", width=20)
+        self._banner_icon.grid(row=0, column=0, padx=(theme.PAD, 6), pady=theme.GAP)
+        self._banner_text = ctk.CTkLabel(self._banner, text="", anchor="w", justify="left", wraplength=480,
+                                         **theme.label("body"))
+        self._banner_text.grid(row=0, column=1, sticky="w", pady=theme.GAP)
         self._banner_actions = ctk.CTkFrame(self._banner, fg_color="transparent")
-        self._banner_actions.grid(row=0, column=1, padx=(0, theme.ROW_GAP), pady=theme.ROW_GAP)
+        self._banner_actions.grid(row=0, column=2, padx=theme.GAP, pady=6)
 
-        # Panel Before/After.
-        panels = ctk.CTkFrame(self, fg_color="transparent")
-        panels.grid(row=1, column=0, sticky="nsew")
-        panels.grid_columnconfigure((0, 1), weight=1, uniform="viewport")
-        panels.grid_rowconfigure(0, weight=1)
-        self._before = self._build_panel(panels, "Citra Asli (Before)", column=0)
-        self._after = self._build_panel(panels, "Hasil Olahan (After)", column=1)
+        # Panel Asli dan Hasil.
+        self._panels = ctk.CTkFrame(self, fg_color="transparent")
+        self._panels.grid(row=1, column=0, sticky="nsew")
+        self._before_panel, self._before, before_header = self._panel("Asli")
+        self._after_panel, self._after, _ = self._panel("Hasil")
+        self._replace = ctk.CTkButton(before_header, text="Ganti", width=64, command=on_replace, **theme.small_button())
+        theme.make_focusable(self._replace)
+        self._panels.bind("<Configure>", self._on_panels_resize, add="+")
 
-        # Empty state di tengah kedua panel.
-        self._empty = ctk.CTkFrame(panels, **theme.panel_style())
-        empty_text = ctk.CTkLabel(
-            self._empty, text=EMPTY_MESSAGE, wraplength=380, justify="center",
-            **theme.label_style("body"),
-        )
-        empty_text.grid(row=0, column=0, columnspan=3, padx=20, pady=(18, 12))
-        quick_actions: list[tuple[str, InputKind]] = [
-            ("Pilih Foto", "photo"),
-            ("Pilih Video", "video_file"),
-            ("Buka Kamera", "live_camera"),
-        ]
-        for index, (text, kind) in enumerate(quick_actions):
-            button = ctk.CTkButton(
-                self._empty, text=text, width=110,
-                command=lambda k=kind: on_select_input(k),
-                **(theme.primary_button_style() if index == 0 else theme.secondary_button_style()),
-            )
-            button.grid(row=1, column=index, padx=(20 if index == 0 else 4, 20 if index == 2 else 4), pady=(0, 18))
-            theme.make_focusable(button)
-
-        # Bar transport.
-        self._transport = ctk.CTkFrame(self, **theme.panel_style())
+        # Transport.
+        self._transport = ctk.CTkFrame(self, fg_color="transparent")
         self._transport.grid_columnconfigure(1, weight=1)
-        self._play_button = ctk.CTkButton(
-            self._transport, text="Jeda", width=96, command=on_play_pause,
-            **theme.secondary_button_style(),
-        )
-        self._play_button.grid(row=0, column=0, padx=theme.PANEL_PAD, pady=theme.ROW_GAP)
-        theme.make_focusable(self._play_button)
-
-        self._seek = ctk.CTkSlider(
-            self._transport, from_=0, to=1, number_of_steps=1,
-            command=self._on_seek_drag, **theme.slider_style(),
-        )
-        self._seek.grid(row=0, column=1, sticky="ew", padx=theme.ROW_GAP)
-        self._seek._canvas.bind("<ButtonPress-1>", self._on_seek_press, add="+")
-        self._seek._canvas.bind("<ButtonRelease-1>", self._on_seek_release, add="+")
+        style = theme.secondary_button()
+        style.update(width=104)
+        self._play = ctk.CTkButton(self._transport, text="Putar", image=icon("play"), compound="left",
+                                   command=on_play_pause, **style)
+        self._play.grid(row=0, column=0, padx=(0, theme.GAP))
+        theme.make_focusable(self._play)
+        self._seek = ctk.CTkSlider(self._transport, from_=0, to=1, number_of_steps=1, command=self._on_drag,
+                                   **theme.slider())
+        self._seek.grid(row=0, column=1, sticky="ew", padx=theme.GAP)
+        self._seek._canvas.bind("<ButtonPress-1>", lambda _e: self._set_dragging(True), add="+")
+        self._seek._canvas.bind("<ButtonRelease-1>", lambda _e: self._release(), add="+")
         theme.make_focusable(self._seek, activate=lambda: None, step=self._seek_step)
+        self._time = ctk.CTkLabel(self._transport, text="00:00 / 00:00", width=104, **theme.label("mono"))
+        self._time.grid(row=0, column=2, padx=theme.GAP)
+        loop_style = theme.secondary_button()
+        loop_style.update(width=88)
+        self._loop_button = ctk.CTkButton(self._transport, text="Ulangi", command=lambda: self._on_loop(not self._loop),
+                                          **loop_style)
+        self._loop_button.grid(row=0, column=3)
+        theme.make_focusable(self._loop_button)
 
-        self._time_label = ctk.CTkLabel(
-            self._transport, text="00:00 / 00:00", width=104, **theme.label_style("mono")
-        )
-        self._time_label.grid(row=0, column=2, padx=theme.ROW_GAP)
-
-        self._loop_var = ctk.BooleanVar(value=False)
-        self._loop_check = ctk.CTkCheckBox(
-            self._transport, text="Ulangi", variable=self._loop_var,
-            command=lambda: on_loop(bool(self._loop_var.get())), **theme.checkbox_style(),
-        )
-        self._loop_check.grid(row=0, column=3, padx=(theme.ROW_GAP, theme.PANEL_PAD))
-        theme.make_focusable(self._loop_check, activate=self._loop_check.toggle)
-
-        self.show_empty()
-
-    def _build_panel(self, master: Any, title: str, column: int) -> ImageHolder:
-        panel = ctk.CTkFrame(master, **theme.panel_style())
-        panel.grid(
-            row=0, column=column, sticky="nsew",
-            padx=(0, theme.REGION_GAP // 2) if column == 0 else (theme.REGION_GAP // 2, 0),
-        )
+    def _panel(self, title: str) -> tuple[ctk.CTkFrame, ImageHolder, ctk.CTkFrame]:
+        panel = ctk.CTkFrame(self._panels, fg_color=theme.BG_SURFACE, border_color=theme.BORDER_DIVIDER,
+                             border_width=1, corner_radius=theme.RADIUS)
         panel.grid_columnconfigure(0, weight=1)
         panel.grid_rowconfigure(1, weight=1)
-        header = ctk.CTkLabel(panel, text=title, anchor="w", **theme.label_style("section"))
-        header.grid(row=0, column=0, sticky="ew", padx=theme.PANEL_PAD, pady=(theme.ROW_GAP, 4))
+        header = ctk.CTkFrame(panel, fg_color="transparent", height=30)
+        header.grid(row=0, column=0, sticky="ew", padx=theme.PAD, pady=(theme.GAP, 4))
+        header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(header, text=title, anchor="w", **theme.label("bold")).grid(row=0, column=0, sticky="w")
         holder = ImageHolder(panel)
-        holder.grid(row=1, column=0, sticky="nsew", padx=theme.ROW_GAP, pady=(0, theme.ROW_GAP))
-        return holder
+        holder.grid(row=1, column=0, sticky="nsew", padx=theme.GAP, pady=(0, theme.GAP))
+        return panel, holder, header
 
-    # --- State tampilan ---------------------------------------------------------
-    def show_empty(self) -> None:
-        self._before.show_text("Belum ada citra")
-        self._after.show_text("Belum ada citra")
-        self._empty.place(relx=0.5, rely=0.5, anchor="center")
-        self._empty.lift()
+    # --- Responsive ------------------------------------------------------------------------
+    def _on_panels_resize(self, event: Any) -> None:
+        stacked = event.width / scaling_of(self) < theme.STACK_BREAKPOINT
+        if stacked == self._stacked:
+            return
+        self._stacked = stacked
+        gap = theme.GAP // 2
+        for index in range(2):
+            self._panels.grid_columnconfigure(index, weight=0, uniform="")
+            self._panels.grid_rowconfigure(index, weight=0, uniform="")
+        if stacked:
+            self._panels.grid_columnconfigure(0, weight=1)
+            self._panels.grid_rowconfigure((0, 1), weight=1, uniform="panel")
+            self._before_panel.grid(row=0, column=0, sticky="nsew", padx=0, pady=(0, gap))
+            self._after_panel.grid(row=1, column=0, sticky="nsew", padx=0, pady=(gap, 0))
+        else:
+            self._panels.grid_rowconfigure(0, weight=1)
+            self._panels.grid_columnconfigure((0, 1), weight=1, uniform="panel")
+            self._before_panel.grid(row=0, column=0, sticky="nsew", padx=(0, gap), pady=0)
+            self._after_panel.grid(row=0, column=1, sticky="nsew", padx=(gap, 0), pady=0)
+
+    # --- State -------------------------------------------------------------------------
+    def show_empty(self, kind: InputKind) -> None:
+        title, button, caption = DROP_TEXT[kind]
+        self._before.show_dropzone(title, button, caption, self._on_add_media)
+        self._after.show_text("Hasil muncul di sini.")
+        self._replace.grid_remove()
         self.configure_transport(None)
 
     def show_loading(self, message: str) -> None:
-        self._empty.place_forget()
         self._before.show_text(message)
         self._after.show_text(message)
+        self._replace.grid_remove()
 
     def show_frames(self, before_bgr: np.ndarray, after_bgr: np.ndarray) -> None:
-        self._empty.place_forget()
         self._before.show_rgb(bgr_to_rgb(before_bgr))
         self._after.show_rgb(bgr_to_rgb(after_bgr))
 
-    def show_banner(
-        self,
-        message: str,
-        actions: Sequence[tuple[str, Callable[[], None]]],
-        kind: Literal["error", "info"] = "error",
-    ) -> None:
-        """Banner inline. Error selalu diawali "Gagal:" agar tidak hanya bergantung pada warna."""
-        if kind == "error":
-            self._banner.configure(fg_color=theme.STATUS_ERROR_BG, border_color=theme.STATUS_ERROR)
-            self._banner_label.configure(text=f"Gagal: {message}", text_color=theme.STATUS_ERROR)
+    def set_replace_label(self, text: str | None) -> None:
+        """Tombol di header Asli: `Ganti` untuk file, `Matikan` untuk kamera, None untuk sembunyi."""
+        if text is None:
+            self._replace.grid_remove()
         else:
-            self._banner.configure(fg_color=theme.BG_SURFACE, border_color=theme.BORDER_DIVIDER)
-            self._banner_label.configure(text=message, text_color=theme.TEXT_PRIMARY)
+            self._replace.configure(text=text)
+            self._replace.grid(row=0, column=1, sticky="e")
+
+    def show_banner(self, message: str, actions: Sequence[tuple[str, Callable[[], None]]],
+                    kind: Literal["error", "info"] = "error") -> None:
+        """Error diawali "Gagal:" dan ikon error, jadi tidak bergantung pada warna."""
+        is_error = kind == "error"
+        self._banner.configure(border_color=theme.TEXT_PRIMARY if is_error else theme.BORDER_DIVIDER)
+        self._banner_icon.configure(image=icon("error" if is_error else "info"))
+        self._banner_text.configure(text=f"Gagal: {message}" if is_error else message)
         for child in self._banner_actions.winfo_children():
             child.destroy()
         for index, (text, callback) in enumerate(actions):
-            button = ctk.CTkButton(
-                self._banner_actions, text=text, width=110, command=callback,
-                **theme.secondary_button_style(),
-            )
+            button = ctk.CTkButton(self._banner_actions, text=text, width=96, command=callback, **theme.small_button())
             button.grid(row=0, column=index, padx=(0 if index == 0 else 6, 0))
             theme.make_focusable(button)
-        self._banner.grid(row=0, column=0, sticky="ew", pady=(0, theme.REGION_GAP))
+        self._banner.grid(row=0, column=0, sticky="ew", pady=(0, theme.GAP))
 
     def hide_banner(self) -> None:
         self._banner.grid_remove()
 
-    # --- Transport ---------------------------------------------------------------
+    # --- Transport ---------------------------------------------------------------------
     def configure_transport(self, kind: TransportKind | None) -> None:
         if kind is None:
             self._transport.grid_remove()
             return
-        if kind == "camera":
-            self._seek.grid_remove()
-            self._time_label.grid_remove()
-            self._loop_check.grid_remove()
-        else:
-            self._seek.grid()
-            self._time_label.grid()
-            self._loop_check.grid()
-        self._transport.grid(row=2, column=0, sticky="ew", pady=(theme.REGION_GAP, 0))
+        for widget in (self._seek, self._time, self._loop_button):
+            widget.grid() if kind == "video" else widget.grid_remove()
+        self._transport.grid(row=2, column=0, sticky="ew", pady=(theme.GAP, 0))
 
-    def update_video_transport(
-        self, playing: bool, current_frame: int, total_frames: int, fps: float, loop: bool
-    ) -> None:
-        self._play_button.configure(text="Jeda" if playing else "Putar")
-        self._total_frames = max(0, total_frames)
-        self._fps = fps
-        if total_frames > 1:
-            if self._seek.cget("to") != total_frames - 1:
-                self._seek.configure(to=total_frames - 1, number_of_steps=total_frames - 1)
+    def update_video(self, playing: bool, current: int, total: int, fps: float, loop: bool) -> None:
+        self._play.configure(text="Jeda" if playing else "Putar", image=icon("pause" if playing else "play"))
+        self._total_frames, self._fps = max(0, total), fps
+        if total > 1:
+            if self._seek.cget("to") != total - 1:
+                self._seek.configure(to=total - 1, number_of_steps=total - 1)
             if not self._seek_dragging:
-                self._seek.set(min(current_frame, total_frames - 1))
+                self._seek.set(min(current, total - 1))
         if fps > 0:
-            self._time_label.configure(
-                text=f"{format_time(current_frame / fps)} / {format_time(total_frames / fps)}"
+            self._time.configure(text=f"{format_time(current / fps)} / {format_time(total / fps)}")
+        if loop != self._loop:
+            self._loop = loop
+            self._loop_button.configure(
+                fg_color=theme.BG_SELECTED if loop else theme.BG_SURFACE,
+                border_color=theme.ACTION_PRIMARY_BG if loop else theme.BORDER_CONTROL,
+                font=theme.font_body_bold() if loop else theme.font_body(),
             )
-        if bool(self._loop_var.get()) != loop:
-            self._loop_var.set(loop)
 
-    def update_camera_transport(self, frozen: bool) -> None:
-        self._play_button.configure(text="Lanjutkan" if frozen else "Bekukan")
+    def update_camera(self, frozen: bool) -> None:
+        self._play.configure(text="Lanjutkan" if frozen else "Bekukan", image=icon("play" if frozen else "pause"))
 
-    def _on_seek_press(self, _event: Any) -> None:
-        self._seek_dragging = True
+    def _set_dragging(self, value: bool) -> None:
+        self._seek_dragging = value
 
-    def _on_seek_drag(self, _value: float) -> None:
+    def _on_drag(self, _value: float) -> None:
         if not self._seek_dragging:
             self._on_seek(int(round(self._seek.get())))
 
-    def _on_seek_release(self, _event: Any) -> None:
+    def _release(self) -> None:
         self._seek_dragging = False
         self._on_seek(int(round(self._seek.get())))
 
     def _seek_step(self, direction: int) -> None:
-        """Panah kiri/kanan menggeser 1 detik video."""
         if self._total_frames <= 1:
             return
         jump = max(1, int(round(self._fps))) if self._fps > 0 else 1
         target = min(max(0, int(self._seek.get()) + direction * jump), self._total_frames - 1)
         self._seek.set(target)
         self._on_seek(target)
+
+
+# --- Status bar -------------------------------------------------------------------------
+class StatusBar(ctk.CTkFrame):
+    """Baris bawah: status teks dan angka terukur. `--` saat belum ada media."""
+
+    def __init__(self, master: Any) -> None:
+        super().__init__(master, height=theme.STATUS_BAR_HEIGHT, corner_radius=0, fg_color=theme.BG_SURFACE)
+        self.grid_propagate(False)
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(1, weight=1)
+        self._state = ctk.CTkLabel(self, text="Siap", anchor="w", text_color=theme.TEXT_PRIMARY,
+                                   font=theme.font_caption())
+        self._state.grid(row=0, column=0, padx=(theme.PAD, theme.PAD))
+        self._metrics = ctk.CTkLabel(self, text="", anchor="w", **theme.label("mono"))
+        self._metrics.grid(row=0, column=1, sticky="w")
+        self.set_metrics(None, None, None, None)
+
+    def set_state(self, text: str) -> None:
+        self._state.configure(text=text)
+
+    def set_metrics(self, resolution: tuple[int, int] | None, process_ms: float | None,
+                    fps: float | None, otsu: int | None) -> None:
+        parts = [
+            "--" if resolution is None else f"{resolution[0]} x {resolution[1]}",
+            "-- ms" if process_ms is None else f"{process_ms:.1f} ms",
+            "-- FPS" if fps is None else f"{fps:.0f} FPS",
+        ]
+        if otsu is not None:
+            parts.append(f"Otsu T {otsu}")
+        self._metrics.configure(text="      ".join(parts))
