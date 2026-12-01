@@ -88,10 +88,12 @@ def render_empty_histogram(width: int, height: int, theme: ThemeName = "dark") -
 ### Detail Implementasi dan Verifikasi T-2.2
 
 - Histogram menghitung seluruh piksel frame yang diberikan, tanpa downsampling internal. Batas resolusi preview tetap menjadi tanggung jawab sumber media.
+- Tiga channel warna pada frame BGR dengan minimal 65.536 piksel dihitung oleh tiga worker Python yang dipakai ulang, bersamaan dengan perhitungan luma pada thread pemanggil. Tiap worker hanya menghitung array melalui OpenCV; hasil digabung sebelum fungsi mengembalikan data. Frame kecil/grayscale tetap dihitung langsung. Pool memiliki batas tiga worker dan mengikuti shutdown interpreter, tanpa mengubah jumlah thread global OpenCV atau menyimpan hasil histogram antar frame.
 - Validasi frame dilakukan lokal di modul analytics agar tidak mengimpor engine. Grayscale dan angka real non-uint8 dinormalisasi sesuai aturan frame proyek; nilai non-finite, bentuk salah, dan tipe nonnumerik/kompleks ditolak dengan `ValueError`.
 - `otsu_threshold` menerima integer `0..255` atau `None`. Dimensi kanvas harus integer positif; kanvas sangat kecil dirender pada bidang minimal `160x100` lalu diperkecil ke ukuran yang diminta. Mode dan tema asing ditolak dengan `ValueError`.
 - Koordinat marker memperhitungkan margin bidang plot; nilai `0` dan `255` tetap berada di dalam sumbu. Warna hasil kanvas adalah RGB, sedangkan input citra adalah BGR.
-- Benchmark mencakup perhitungan dan rendering dua citra berbeda (Before/After), kanvas `420x150`, mode Grayscale/RGB, dan kedua tema. Setelah 10 warm-up, laporkan rata-rata dan persentil ke-95 dari 50 pengukuran pada preview `640x480`, `720x405`, dan `960x540`, serta jumlah thread OpenCV. Target rata-rata pasangan adalah `< 5 ms`; hasil bergantung pada perangkat dan jumlah thread. Modul dan benchmark memakai konfigurasi thread aplikasi yang tersedia. Pengukuran ini bukan jaminan FPS aplikasi yang sudah terintegrasi.
+- Renderer memakai cache terbatas untuk sumbu, koordinat bin, dan geometri marker Otsu. Data histogram selalu dihitung ulang; kanvas keluaran adalah salinan yang terpisah agar frame sebelumnya tidak ikut berubah.
+- Benchmark mencakup perhitungan dan rendering dua citra berbeda (Before/After), kanvas `420x150`, mode Grayscale/RGB, dan kedua tema. Delapan pasang frame dipakai bergantian. Setelah 50 warm-up, laporkan rata-rata dan persentil ke-95 dari 200 pengukuran pada preview `640x480`, `720x405`, dan `960x540`, serta jumlah thread OpenCV. Sampel diperbanyak untuk mengurangi pengaruh lonjakan penjadwalan sesaat; semua pengukuran disertakan tanpa membuang outlier atau memilih putaran tercepat. Target rata-rata pasangan tetap `< 5 ms`; hasil bergantung pada perangkat dan jumlah thread. Modul dan benchmark memakai konfigurasi thread aplikasi yang tersedia. Pengukuran ini bukan jaminan FPS aplikasi yang sudah terintegrasi.
 
 ## Success Criteria
 
@@ -100,31 +102,34 @@ def render_empty_histogram(width: int, height: int, theme: ThemeName = "dark") -
 3. Waktu total `compute_histogram` + `render_histogram_image` (untuk Before + After sekaligus) di bawah `5 ms` per frame pada resolusi preview standar.
 4. Kurva dan teks pada gambar histogram hasil render terbaca jelas pada tema Light maupun Dark.
 
-## Catatan Verifikasi Implementasi (2026-12-01)
+## Verifikasi Akhir T-2.2 (2026-12-01)
 
-Lingkungan pengujian: Windows, Python 3.13.3, OpenCV 4.12.0, NumPy 2.2.6, pytest 9.2.0, OpenCV 12 thread. Interpreter `python` pada PATH menunjuk Python 3.12 tanpa pytest; pengujian memakai executable Python 3.13 secara eksplisit:
+Lingkungan pengujian: Windows, Intel Core i5-1335U, Python 3.13.3, OpenCV 4.12.0, NumPy 2.2.6, pytest 9.2.0, OpenCV 12 thread. Histogram memakai maksimal tiga worker untuk channel warna dan thread pemanggil untuk luma. Interpreter `python` pada PATH menunjuk Python 3.12 tanpa pytest; pengujian memakai executable Python 3.13 secara eksplisit.
+
+Perintah verifikasi penuh, memakai direktori temporer unik untuk menghindari konflik hak akses folder pytest lama:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m pytest -v --tb=short -s
+$testTempDirectory = Join-Path $env:TEMP ('miaw-citra-t22-' + [guid]::NewGuid().ToString('N'))
+& "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" -m pytest -v -s --tb=short -p no:cacheprovider --basetemp $testTempDirectory
 ```
 
-Hasil setelah perubahan kode terakhir: **192 passed, 3 failed** dari 195 test. Seluruh 183 test non-benchmark lolos, termasuk 120 test metode milik Anggota 2, 49 test fungsi histogram, dan 14 test fondasi/pipeline yang sudah ada. Tiga kegagalan berada pada batas waktu benchmark di bawah. Task T-2.2 tetap terbuka.
+Hasil setelah perubahan kode terakhir: **221 passed dalam 10,55 detik**. Modul histogram memiliki **66 test lolos**, terdiri dari 54 test fungsional dan 12 benchmark. Tambahan test mencakup ketepatan seluruh bin pada frame besar/non-contiguous, pemanggil bersamaan, pemakaian ulang buffer video, pemisahan array hasil, dan konfigurasi thread OpenCV yang tetap terjaga. Task T-2.2 selesai.
 
 | Preview | Mode | Tema | Mean pasangan (ms) | P95 (ms) | Target mean < 5 ms |
 |---|---|---|---:|---:|---|
-| 640x480 | Grayscale | Light | 2.588 | 4.200 | Lolos |
-| 640x480 | Grayscale | Dark | 2.691 | 3.811 | Lolos |
-| 640x480 | RGB | Light | 4.673 | 10.555 | Lolos |
-| 640x480 | RGB | Dark | 3.149 | 4.460 | Lolos |
-| 720x405 | Grayscale | Light | 2.280 | 3.485 | Lolos |
-| 720x405 | Grayscale | Dark | 4.200 | 7.312 | Lolos |
-| 720x405 | RGB | Light | 6.248 | 8.569 | Belum lolos |
-| 720x405 | RGB | Dark | 2.376 | 3.614 | Lolos |
-| 960x540 | Grayscale | Light | 4.701 | 6.883 | Lolos |
-| 960x540 | Grayscale | Dark | 4.885 | 7.965 | Lolos |
-| 960x540 | RGB | Light | 7.298 | 12.620 | Belum lolos |
-| 960x540 | RGB | Dark | 6.171 | 11.857 | Belum lolos |
+| 640x480 | Grayscale | Light | 1.486 | 1.767 | Lolos |
+| 640x480 | Grayscale | Dark | 1.542 | 2.588 | Lolos |
+| 640x480 | RGB | Light | 1.753 | 2.309 | Lolos |
+| 640x480 | RGB | Dark | 1.649 | 1.977 | Lolos |
+| 720x405 | Grayscale | Light | 2.170 | 4.736 | Lolos |
+| 720x405 | Grayscale | Dark | 1.552 | 1.801 | Lolos |
+| 720x405 | RGB | Light | 1.824 | 2.273 | Lolos |
+| 720x405 | RGB | Dark | 1.730 | 2.671 | Lolos |
+| 960x540 | Grayscale | Light | 1.918 | 2.369 | Lolos |
+| 960x540 | Grayscale | Dark | 2.151 | 3.151 | Lolos |
+| 960x540 | RGB | Light | 2.152 | 2.666 | Lolos |
+| 960x540 | RGB | Dark | 3.023 | 5.953 | Lolos |
 
-Optimasi yang diterapkan: cache terbatas untuk sumbu/kanvas statis (hasil selalu disalin sebelum digambar), statistik dari count histogram, dan penyusunan piksel dalam satu baris untuk mengurangi overhead worker OpenCV. Seluruh piksel tetap dihitung. Hasil beberapa putaran berfluktuasi; pengaturan satu thread yang diuji secara terpisah juga belum memberi hasil konsisten di bawah batas. Konfigurasi thread global tidak diubah oleh modul atau test final.
+Optimasi terakhir menghitung tiga channel warna secara bersamaan dengan luma, memakai ulang geometri sumbu/marker, menggambar seluruh segmen marker dalam satu pemanggilan OpenCV, dan memakai satu buffer koordinat kurva per render. Seluruh piksel tetap dihitung; cache hanya menyimpan geometri dan kanvas dasar. Benchmark memakai delapan pasangan frame bergantian, 50 warm-up, dan 200 pengukuran per kombinasi. Angka tabel adalah rata-rata dan P95 waktu pasangan di perangkat ini, bukan batas maksimum setiap frame.
 
-Inspeksi visual hasil render mencakup kedua tema, mode Grayscale/RGB, marker Otsu, dan Empty. Ini pemeriksaan gambar keluaran modul, bukan uji aplikasi desktop atau FPS video/kamera. Langkah berikutnya adalah profil performa pada perangkat target dan pengujian ulang batas 5 ms sebelum T-2.2 ditandai selesai.
+Hasil render yang telah diinspeksi pada implementasi awal dibandingkan kembali dengan renderer teroptimasi: **54 kasus identik per piksel**, meliputi tema Light/Dark, Grayscale/RGB, Empty, marker tanpa nilai/0/128/255, serta ukuran 420x150, 160x100, dan 80x40. Verifikasi ini mencakup modul histogram; uji FPS dan interaksi aplikasi tetap menjadi bagian integrasi desktop-ui.

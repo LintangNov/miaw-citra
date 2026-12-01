@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 import cv2
@@ -158,24 +159,76 @@ def test_otsu_metadata_can_be_passed_from_engine(grayscale_frame):
     assert data.luma_bins[0] + data.luma_bins[255] == grayscale_frame.size
 
 
+@pytest.mark.parametrize("layout", ["contiguous", "flipped", "transposed"])
+def test_large_frames_match_reference_and_preserve_thread_settings(layout):
+    """Jalur paralel harus menghitung seluruh piksel dan urutan channel dengan tepat."""
+    frame = np.random.default_rng(87).integers(0, 256, (270, 360, 3), dtype=np.uint8)
+    if layout == "flipped":
+        frame = frame[:, ::-1]
+    elif layout == "transposed":
+        frame = frame.transpose(1, 0, 2)
+    original = frame.copy()
+    frame.flags.writeable = False
+    thread_count = cv2.getNumThreads()
+    data = compute_histogram(frame, 0)
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    for bins, pixels in ((data.luma_bins, gray), (data.b_bins, frame[:, :, 0]),
+                         (data.g_bins, frame[:, :, 1]), (data.r_bins, frame[:, :, 2])):
+        np.testing.assert_array_equal(bins, np.bincount(pixels.ravel(), minlength=256))
+    assert data.stats.mean == pytest.approx(gray.mean())
+    assert data.stats.std == pytest.approx(gray.std())
+    assert data.stats.pixel_count == gray.size
+    assert data.stats.otsu_threshold == 0
+    assert cv2.getNumThreads() == thread_count
+    np.testing.assert_array_equal(frame, original)
+
+
+def test_concurrent_callers_and_reused_frame_do_not_share_results():
+    """Pemanggil bersamaan dan buffer video yang dipakai ulang tidak menerima cache data lama."""
+    frames = [np.full((256, 320, 3), value, dtype=np.uint8) for value in (11, 73, 162, 254)]
+    with ThreadPoolExecutor(max_workers=2) as callers:
+        results = list(callers.map(compute_histogram, frames))
+    for frame, data in zip(frames, results):
+        value = int(frame[0, 0, 0])
+        assert data.stats.mean == value
+        assert data.luma_bins[value] == 256 * 320
+        assert np.count_nonzero(data.luma_bins) == 1
+    frames[0][:] = 37
+    fresh = compute_histogram(frames[0])
+    assert fresh.stats.mean == 37 and results[0].stats.mean == 11
+    fresh.luma_bins[:] = 0
+    assert results[0].luma_bins[11] == 256 * 320
+
+
+def test_cached_canvas_is_independent_of_mutated_output(constant_bgr_frame):
+    data = compute_histogram(constant_bgr_frame, 128)
+    expected = render_histogram_image(data, 420, 150)
+    output = render_histogram_image(data, 420, 150)
+    output[:] = 0
+    np.testing.assert_array_equal(render_histogram_image(data, 420, 150), expected)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("mode", ["grayscale", "rgb"])
 @pytest.mark.parametrize("size", [(640, 480), (720, 405), (960, 540)])
 def test_histogram_pair_benchmark(size, mode, theme, record_property):
     width, height = size
-    before = np.random.default_rng(12).integers(0, 256, (height, width, 3), dtype=np.uint8)
-    after = 255 - before
+    rng = np.random.default_rng(12)
+    pairs = [(frame, 255 - frame) for frame in (
+        rng.integers(0, 256, (height, width, 3), dtype=np.uint8) for _ in range(8)
+    )]
 
-    def render_pair():
+    def render_pair(index):
+        before, after = pairs[index % len(pairs)]
         render_histogram_image(compute_histogram(before), 420, 150, mode, theme)
         render_histogram_image(compute_histogram(after, 128), 420, 150, mode, theme)
 
-    for _ in range(10):
-        render_pair()
+    for index in range(50):
+        render_pair(index)
     timings = []
-    for _ in range(50):
+    for index in range(200):
         start = time.perf_counter()
-        render_pair()
+        render_pair(index)
         timings.append((time.perf_counter() - start) * 1000)
     mean_ms = float(np.mean(timings))
     p95_ms = float(np.percentile(timings, 95))
