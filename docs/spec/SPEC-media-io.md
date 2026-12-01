@@ -69,7 +69,9 @@ Ketiga kelas berbagi method dasar yang sama sehingga UI cukup memegang satu obje
 | `close() -> None` | Bebaskan memori | Stop thread (`join(timeout=1.5)`) + `cap.release()` | Stop thread + `cap.release()` |
 | Kontrol tambahan | `original_full_bgr: np.ndarray` (untuk export resolusi penuh) | `play()`, `pause()`, `seek(frame_idx: int)`, `set_loop(enabled: bool)`, `is_playing: bool` | `freeze()`, `resume()`, `is_frozen: bool` |
 
-- `VideoSource(path, live=True)` adalah mode **Live Video**: otomatis `play()` setelah `open()` dan `loop` aktif sejak awal.
+- `VideoSource(path, live=True)` adalah mode **Live Video**: otomatis `play()` setelah `open()` dan `loop` aktif sejak awal. `VideoSource(path, live=False)` mulai dalam keadaan diputar (`is_playing=True`) setelah `open()`.
+- Setelah `seek(frame_idx)`, `read_latest()` berikutnya wajib mengembalikan frame di posisi baru walaupun video sedang dijeda, agar preview ikut berubah saat slider seek digeser.
+- `CameraSource` dalam keadaan `freeze()` mengembalikan `None` dari `read_latest()` (frame terakhir tetap tampil di UI).
 - Downscale preview dilakukan di dalam kelas sumber, sehingga frame dari `read_latest()` siap langsung dikirim ke `image-engine` dan `histogram`.
 
 ### Aturan Threading & Performa

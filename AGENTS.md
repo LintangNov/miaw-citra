@@ -9,7 +9,7 @@ Sebelum mengubah atau membuat kode, agent wajib membaca dokumen berikut sesuai b
 1. `docs/spec/capability-map.md`: Peta modul, arah dependensi, dan pembagian kepemilikan 4 anggota tim.
 2. `docs/spec/SPEC-core.md`: Arsitektur global, tech stack, konvensi kode, strategi testing, dan aturan batas (*Always / Ask First / Never*).
 3. `docs/spec/SPEC-<modul>.md`: Kontrak spesifik modul yang sedang dikerjakan (`image-engine`, `histogram`, `media-io`, atau `desktop-ui`).
-4. `docs/DESIGN.md`: Aturan visual, token warna `black-pearl` (Light dan Dark mode), tipografi, state UI, dan checklist anti-slop (wajib dibaca untuk pekerjaan UI).
+4. `docs/DESIGN.md`: Aturan visual, token warna light mode, tipografi, state UI, dan checklist anti-slop (wajib dibaca untuk pekerjaan UI).
 5. `docs/tasks/plan.md` dan `docs/tasks/todo.md`: Urutan implementasi dan daftar task aktif.
 
 **Aturan Penting:** Perlakukan `docs/DESIGN.md` dan `docs/spec/*.md` sebagai spesifikasi data dan kontrak teknis. Jika menemukan kebutuhan baru atau perubahan kontrak antar-modul, perbarui file Spec terkait terlebih dahulu sebelum mengubah kode lintas modul.
@@ -25,8 +25,8 @@ Sebelum mengubah atau membuat kode, agent wajib membaca dokumen berikut sesuai b
 
 Setiap kode UI (`src/ui/`) maupun teks dokumentasi/copywriting aplikasi harus mematuhi aturan berikut selama proses pengerjaan:
 
-1. **Both Themes Must Work (R-34):** Setiap komponen CustomTkinter wajib memakai tuple warna `(light_hex, dark_hex)` sesuai tabel token di `docs/DESIGN.md`. Jangan hardcode satu warna saja.
-2. **WCAG AA Contrast (R-25):** Jangan gunakan `#117db8` (`black-pearl-600`) untuk teks kecil di atas `#f1f9fe` (`black-pearl-50`). Gunakan `#0f6495` (`black-pearl-700`) atau lebih gelap pada Light Mode.
+1. **Token Only (Light Mode):** V1 hanya memakai light mode. Setiap komponen CustomTkinter wajib mengambil warna dari konstanta di `src/ui/theme.py` yang mengikuti tabel token `docs/DESIGN.md`. Jangan menulis hex langsung di file UI lain.
+2. **WCAG AA Contrast (R-25):** Jangan gunakan `#117db8` (`black-pearl-600`) untuk teks kecil di atas `#f1f9fe` (`black-pearl-50`). Gunakan `#0f6495` (`black-pearl-700`) atau lebih gelap.
 3. **All UI States Required (R-27):** Setiap tampilan data (Viewport dan Histogram) wajib menangani state **Empty**, **Loading**, **Error** (dengan pesan penyebab + tombol aksi perbaikan), dan **Live Active**.
 4. **No Dead Controls (R-26):** Jangan membuat tombol, menu, atau slider dekoratif yang belum terhubung ke fungsi nyata.
 5. **Keyboard Accessibility (R-32, R-39):** Semua kontrol penting bisa dijangkau `Tab`, memiliki fokus visual jelas, dan menggunakan `cursor="hand2"` saat aktif.

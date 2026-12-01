@@ -52,15 +52,15 @@ def render_histogram_image(
     width: int,
     height: int,
     mode: HistogramMode = "grayscale",
-    theme: ThemeName = "dark",
+    theme: ThemeName = "light",
 ) -> np.ndarray: ...  # RGB uint8, shape (height, width, 3)
 
-def render_empty_histogram(width: int, height: int, theme: ThemeName = "dark") -> np.ndarray: ...
+def render_empty_histogram(width: int, height: int, theme: ThemeName = "light") -> np.ndarray: ...
 ```
 
 ### Palet Warna (Satu Sumber)
 
-`histogram.py` mendefinisikan konstanta `HISTOGRAM_PALETTE: dict[ThemeName, dict[str, str]]` berisi hex `background`, `axis`, `text`, `luma`, `red`, `green`, `blue`, dan `signal` untuk tema `light` dan `dark`, sesuai tabel token di `docs/DESIGN.md`. `src/ui/theme.py` mengimpor konstanta ini (arah `ui -> analytics` diperbolehkan) dan tidak menyalin ulang nilainya, agar warna kurva di kanvas dan warna widget UI tidak bisa berbeda.
+`histogram.py` mendefinisikan konstanta `HISTOGRAM_PALETTE: dict[ThemeName, dict[str, str]]` berisi hex `background`, `axis`, `text`, `luma`, `red`, `green`, `blue`, dan `signal`. V1 hanya wajib mengisi tema `light` (UI hanya memanggil `theme="light"`): `background` `#ffffff`, `axis` `#d5dde4`, `text` `#4b5d6b`, `luma` `#081c2a`, `red` `#b91c1c`, `green` `#15803d`, `blue` `#1d4ed8`, `signal` `#b45309`. Entri `dark` boleh ada tapi tidak dipakai. `src/ui/theme.py` mengimpor konstanta ini (arah `ui -> analytics` diperbolehkan) dan tidak menyalin ulang nilainya, agar warna kurva di kanvas dan warna widget UI tidak bisa berbeda.
 
 ## Functional Requirements
 
@@ -74,9 +74,9 @@ def render_empty_histogram(width: int, height: int, theme: ThemeName = "dark") -
 2. **Fast Canvas Rendering (`render_histogram_image`):**
    - **Larangan:** Tidak menggunakan `matplotlib.pyplot` di loop frame real-time.
    - Merender grafik ke array `np.ndarray` (`RGB` `uint8`) berukuran tetap sesuai panel (misal `420 x 150` px) menggunakan primitive OpenCV (`cv2.line`, `cv2.polylines`, `cv2.fillPoly`, `cv2.putText`).
-   - Mendukung parameter `mode: "grayscale" | "rgb"` dan `theme: "light" | "dark"`:
-     - Warna background, sumbu, teks, dan kurva channel mengambil palet terverifikasi dari `docs/DESIGN.md` (`#081c2a` / `#f1f9fe`, RGB `#f87171/#4ade80/#60a5fa` di Dark Mode dan `#b91c1c/#15803d/#1d4ed8` di Light Mode).
-   - Jika `otsu_threshold` tidak `None`, menggambar garis putus-putus vertikal warna `accent.signal` (`#f59e0b` Dark / `#b45309` Light) pada posisi $x = \text{round}(T / 255 \times \text{plot\_width})$ disertai label nilai `T=...`.
+   - Mendukung parameter `mode: "grayscale" | "rgb"` dan `theme` (V1 memakai `"light"`):
+     - Warna background, sumbu, teks, dan kurva channel mengambil palet terverifikasi dari `docs/DESIGN.md` lewat `HISTOGRAM_PALETTE["light"]` (luma `#081c2a`, RGB `#b91c1c/#15803d/#1d4ed8`).
+   - Jika `otsu_threshold` tidak `None`, menggambar garis putus-putus vertikal warna `accent.signal` (`#b45309`) pada posisi $x = \text{round}(T / 255 \times \text{plot\_width})$ disertai label nilai `T=...`.
    - Menggambar label sumbu X (`0`, `128`, `255`) dan garis grid halus yang tidak mengganggu keterbacaan kurva.
 
 ## Boundaries
@@ -98,7 +98,7 @@ def render_empty_histogram(width: int, height: int, theme: ThemeName = "dark") -
 1. Jumlah seluruh bin non-normalisasi pada `luma_bins` sama persis dengan `H * W` piksel frame yang dihitung.
 2. Pada citra konstan bernilai `128`, tepat bin indeks `128` bernilai maksimum dan bin lainnya `0`.
 3. Waktu total `compute_histogram` + `render_histogram_image` (untuk Before + After sekaligus) di bawah `5 ms` per frame pada resolusi preview standar.
-4. Kurva dan teks pada gambar histogram hasil render terbaca jelas pada tema Light maupun Dark.
+4. Kurva dan teks pada gambar histogram hasil render terbaca jelas pada tema light.
 
 ## Catatan Verifikasi Implementasi (2026-12-01)
 

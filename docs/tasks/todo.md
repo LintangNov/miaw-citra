@@ -41,7 +41,7 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
   - Hasil 2026-12-01: 120 test metode, validasi, dan integrasi pipeline lolos pada Python 3.13.3. Belum commit; verifikasi keseluruhan masih memiliki kegagalan benchmark T-2.2.
 
 - [ ] **T-2.2: Implementasi perhitungan & render cepat modul `histogram`**
-  - Acceptance: Menghitung histogram Grayscale & RGB (`cv2.calcHist`), statistik nyata (`mean`, `std`, `min`, `max`), merender kanvas `np.ndarray` untuk tema Light & Dark memakai `HISTOGRAM_PALETTE` (sesuai `docs/DESIGN.md`), menggambar garis vertikal marker `otsu_threshold`, serta menyediakan `render_empty_histogram`.
+  - Acceptance: Menghitung histogram Grayscale & RGB (`cv2.calcHist`), statistik nyata (`mean`, `std`, `min`, `max`), merender kanvas `np.ndarray` untuk tema light memakai `HISTOGRAM_PALETTE` (sesuai `docs/DESIGN.md`), menggambar garis vertikal marker `otsu_threshold`, serta menyediakan `render_empty_histogram`.
   - Verify: `pytest tests/test_histogram.py -v` lolos semua test (akurasi jumlah piksel, citra konstan, benchmark `< 5 ms` per pasang Before/After).
   - Files: `src/analytics/histogram.py`, `tests/test_histogram.py`.
   - Status 2026-12-01: Implementasi dan 49 test fungsional histogram selesai; hasil render Light/Dark, Grayscale/RGB, dan Empty sudah diinspeksi. T-2.2 tetap terbuka karena 3 dari 12 benchmark pada verifikasi penuh melewati batas rata-rata 5 ms. Rincian pengukuran tersedia di `docs/spec/SPEC-histogram.md`.
@@ -65,13 +65,13 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 ## Batch 2: Anggota 4 (`desktop-ui` CustomTkinter & Integrasi)
 
 - [ ] **T-4.1: Implementasi `src/ui/theme.py` sesuai `docs/DESIGN.md`**
-  - Acceptance: Seluruh token `black-pearl` Light & Dark mode, warna semantic, warna channel histogram (impor dari `HISTOGRAM_PALETTE` di `src/analytics/histogram.py`), font `Segoe UI` / `Consolas`, dan helper `apply_theme` tersedia.
-  - Verify: Kedua mode (`dark`, `light`) lolos pemeriksaan kontras di `docs/DESIGN.md` dan berjalan tanpa error atribut.
+  - Acceptance: Seluruh token light mode dari `docs/DESIGN.md`, warna semantic, warna channel histogram (impor dari `HISTOGRAM_PALETTE` di `src/analytics/histogram.py`), font `Segoe UI` / `Consolas`, dan helper `apply_theme` tersedia.
+  - Verify: Token lolos pemeriksaan kontras di `docs/DESIGN.md` dan aplikasi berjalan tanpa error atribut.
   - Files: `src/ui/theme.py`.
 
 - [ ] **T-4.2: Implementasi `viewport.py` dan `histogram_dock.py`**
   - Acceptance: Tampilan Before/After berdampingan dengan rasio aspek terjaga, bar transport video (Play/Pause/Seek/Loop), banner Empty/Loading/Error informatif, serta dock Histogram Before/After dengan toggle Grayscale/RGB dan metrik nyata (`Mean`, `Std`, `Otsu T`, `FPS`).
-  - Verify: Jalankan `python -m src.main`, cek state Empty saat startup, ubah tema Light <-> Dark, pastikan kanvas histogram dan teks terbaca jelas.
+  - Verify: Jalankan `python -m src.main`, cek state Empty saat startup, pastikan kanvas histogram dan teks terbaca jelas.
   - Files: `src/ui/viewport.py`, `src/ui/histogram_dock.py`.
 
 - [ ] **T-4.3: Implementasi `control_rail.py` (Single Mode + Pipeline Builder UI)**
@@ -81,7 +81,7 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 - [ ] **T-4.4: Integrasi penuh di `src/ui/app.py`, `src/main.py`, dan shortcut keyboard**
   - Acceptance: Keempat mode input terhubung penuh ke UI loop non-blocking (`after`), shortcut `Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc` berfungsi, serta resource kamera/thread bersih saat ditutup.
-  - Verify: Click-through seluruh tombol pada Foto, Video Upload, Live Kamera, Live Video, dan Export di Light & Dark mode tanpa error di terminal.
+  - Verify: Click-through seluruh tombol pada Foto, Video Upload, Live Kamera, Live Video, dan Export tanpa error di terminal.
   - Files: `src/ui/app.py`, `src/main.py`.
 
 ---

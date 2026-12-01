@@ -1,60 +1,50 @@
 # Design Direction: miaw-citra
 
 Dial: ENERGY 2 / RHYTHM 2 / MOTION 1
-Reading this as: Desktop image and video processing workbench for students and reviewers, in a technical darkroom-inspired Minimalist Swiss style, dial ENERGY 2 / RHYTHM 2 / MOTION 1.
+Reading this as: Desktop image and video processing workbench for students and reviewers, in a native Windows desktop style (light mode only, neutral surfaces, one blue action color), dial ENERGY 2 / RHYTHM 2 / MOTION 1.
 
 ## 1. Visual Identity and Product Purpose
 
 `miaw-citra` is an interactive image processing workbench built with CustomTkinter. Every surface exists to frame two things clearly: the visual transformation between the original and processed media, and the real-time intensity histogram beneath them.
 
-- **Theme Support (R-21, R-34):** Both Dark Mode (default at launch, suited for inspecting pixel brightness and color accuracy without screen glare) and Light Mode (for bright classroom projectors and daytime use) are fully supported via a persistent header toggle.
-- **Identity Motif:** Split Before/After inspection paired with synchronized Before/After histograms, framed by crisp 1px structural borders and a single warm amber signal (`accent-signal`) reserved strictly for live active state, active pipeline focus, and Otsu threshold markers.
+- **Theme (Light Mode Only):** V1 ships one light theme that looks like a standard Windows desktop tool: neutral gray canvas, white panels, 1px gray dividers, and native-sized controls. There is no dark mode and no theme toggle, so no control in the UI switches appearance.
+- **Identity Motif:** Split Before/After inspection paired with synchronized Before/After histograms, framed by 1px neutral dividers and a single warm amber signal (`accent.signal`) reserved for live state, the active pipeline step, and Otsu threshold markers.
 
-## 2. Color System (`black-pearl` + Complementary Signal)
+## 2. Color System (Neutral Light + `black-pearl` Action Blue)
 
-Core palette derived from the `black-pearl` scale, expanded with one deliberate warm amber accent (R-29: 1 core family + 1 accent + semantic channel colors for RGB histograms).
+Neutral grays carry the surfaces so processed image colors are judged against a quiet frame. The `black-pearl` scale supplies the action and text blues, and one warm amber accent marks live state.
 
-### Base `black-pearl` Scale
+### Theme Tokens (Light Mode, single hex per token)
 
-| Token | Hex | Role |
-|---|---|---|
-| `black-pearl-50` | `#f1f9fe` | Light mode canvas background, Dark mode primary text |
-| `black-pearl-100` | `#e2f1fc` | Light mode secondary panel and subtle hover fill |
-| `black-pearl-200` | `#bfe4f8` | Dark mode secondary text, Light mode border highlight |
-| `black-pearl-300` | `#87cef2` | Dark mode muted label, Dark mode primary button hover |
-| `black-pearl-400` | `#47b5e9` | Dark mode primary action fill |
-| `black-pearl-500` | `#1f9cd8` | Focus ring (Dark mode), active slider track |
-| `black-pearl-600` | `#117db8` | Border accent / active border (never used for small text on `50`) |
-| `black-pearl-700` | `#0f6495` | Light mode primary action fill, Light mode link/icon accent |
-| `black-pearl-800` | `#11557b` | Dark mode elevated border and secondary button hover |
-| `black-pearl-900` | `#134767` | Dark mode border / Light mode secondary text |
-| `black-pearl-950` | `#081c2a` | Dark mode base canvas, Light mode primary text |
+Contrast ratios below were computed with the WCAG 2.x relative luminance formula (AA: 4.5:1 normal text, 3.0:1 large text and control boundaries).
 
-### Verified Theme Tokens (CustomTkinter `(light, dark)` Tuples)
-
-All text and UI pairings below were verified with `antislop-human/contrast-check.py` against WCAG 2.x AA (minimum 4.5:1 normal text, 3.0:1 large text and non-text boundaries).
-
-| Semantic Token | Light Mode Hex | Dark Mode Hex | Verified Contrast Ratio |
+| Semantic Token | Hex | Use | Measured Contrast |
 |---|---|---|---|
-| `bg.canvas` (app root) | `#f1f9fe` | `#081c2a` | Base surface |
-| `bg.surface` (panels, viewport frame) | `#ffffff` | `#0c2538` | Elevated surface |
-| `bg.subtle` (pipeline card, slider track bg) | `#e2f1fc` | `#134767` | Secondary fill |
-| `border.default` | `#87cef2` | `#11557b` | >= 3.0:1 boundary separation |
-| `border.focus` | `#0f6495` | `#47b5e9` | Visible 2px keyboard focus ring |
-| `text.primary` | `#081c2a` | `#f1f9fe` | 16.30:1 on canvas, 17.36:1 / 14.75:1 on surface |
-| `text.secondary` | `#134767` | `#bfe4f8` | 9.28:1 (Light on `50`), 11.72:1 (Dark on `#0c2538`) |
-| `text.muted` | `#11557b` | `#87cef2` | 7.56:1 (Light on `50`), 9.08:1 (Dark on `#0c2538`) |
-| `action.primary.bg` | `#0f6495` | `#47b5e9` | 6.41:1 / 7.48:1 with `action.primary.fg` |
-| `action.primary.fg` | `#ffffff` | `#081c2a` | Meets AA on primary button |
-| `action.primary.hover` | `#134767` | `#87cef2` | 9.28:1 / 10.03:1 |
-| `accent.signal` (Live / Otsu $T$ / Active step) | `#b45309` | `#f59e0b` | 5.02:1 (`#ffffff` text) / 8.08:1 (`#081c2a` text) |
-| `status.error` | `#b91c1c` | `#f87171` | 6.08:1 (on `#f1f9fe`) / 6.27:1 (on `#081c2a`) |
-| `hist.red` | `#b91c1c` | `#f87171` | 6.08:1 / 6.27:1 |
-| `hist.green` | `#15803d` | `#4ade80` | 4.71:1 / 9.96:1 |
-| `hist.blue` | `#1d4ed8` | `#60a5fa` | 6.29:1 / 6.83:1 |
-| `hist.luma` | `#081c2a` | `#f1f9fe` | 16.30:1 / 16.30:1 |
+| `bg.canvas` | `#f3f5f7` | App root background | Base surface |
+| `bg.surface` | `#ffffff` | Panels, viewport frames, histogram canvas | Elevated surface |
+| `bg.subtle` | `#eef2f5` | Pipeline step cards, slider track, secondary button hover | Secondary fill |
+| `bg.selected` | `#e1e8ee` | Pressed / selected secondary state | `text.primary` on it: 14.03:1 |
+| `bg.accent.subtle` | `#d6e8f5` | Selected segment in segmented controls (hover `#c5def0`) | `text.primary` on it: 13.82:1 |
+| `slider.progress` | `#9cc6e2` | Filled part of slider track | Slider knob `#0f6495` on it: 3.54:1, on track `#d5dde4`: 4.67:1 |
+| `border.divider` | `#d5dde4` | Panel outlines and separators (decorative) | 1.37:1 on white (not a control boundary) |
+| `border.control` | `#8494a1` | Outline of secondary buttons, menus, checkboxes | 3.12:1 on `bg.surface` |
+| `border.focus` | `#0f6495` | 2px keyboard focus ring | 6.41:1 on `bg.surface` |
+| `text.primary` | `#081c2a` | Body text, values | 17.36:1 on surface, 15.88:1 on canvas |
+| `text.secondary` | `#134767` | Section headers | 9.88:1 on surface, 9.04:1 on canvas |
+| `text.muted` | `#4b5d6b` | Labels, hints, metric captions | 6.82:1 on surface, 6.24:1 on canvas |
+| `text.disabled` | `#6b7b88` | Disabled control text | 3.88:1 on `bg.subtle` (disabled text is exempt from AA) |
+| `action.primary.bg` | `#0f6495` | Primary button fill, slider knob | `action.primary.fg` on it: 6.41:1 |
+| `action.primary.fg` | `#ffffff` | Text on primary fill | 6.41:1 |
+| `action.primary.hover` | `#134767` | Primary hover | `#ffffff` on it: 9.88:1 |
+| `accent.signal` | `#b45309` | Live dot, active step, Otsu $T$ marker | 5.02:1 on white |
+| `status.error` | `#b91c1c` | Error text and banner border | 6.47:1 on white, 5.90:1 on `status.error.bg` |
+| `status.error.bg` | `#fdf2f2` | Error banner fill | Background |
+| `hist.red` | `#b91c1c` | Histogram R channel | 6.47:1 on white |
+| `hist.green` | `#15803d` | Histogram G channel | 5.02:1 on white |
+| `hist.blue` | `#1d4ed8` | Histogram B channel | 6.70:1 on white |
+| `hist.luma` | `#081c2a` | Histogram luminance curve | 17.36:1 on white |
 
-**Critical Color Guardrail:** Never use `black-pearl-600` (`#117db8`) as small text on `black-pearl-50` (`#f1f9fe`). Measured contrast is `4.24:1`, which fails WCAG AA normal text. Always use `black-pearl-700` (`#0f6495`, `6.02:1`) or darker in Light Mode.
+**Critical Color Guardrail:** Never use `black-pearl-600` (`#117db8`) or lighter blues as small text on light surfaces. Use `#0f6495` or darker.
 
 ## 3. Typography and Spacing Scale
 
@@ -80,7 +70,7 @@ The window avoids generic "4 stat cards + decorative sidebar" templates. Every p
 
 ```text
 +------------------------------------------------------------------------------+
-| [miaw-citra]  Input: [Foto] [Video] [Live Cam] [Live Video]   [Theme] [Save] |
+| [miaw-citra]  Input: [Foto] [Video] [Live Cam] [Live Video]           [Save] |
 +----------------------+-------------------------------------------------------+
 | CONTROL RAIL (310px) | VIEWPORT STAGE (Fluid)                                |
 |                      | +-------------------------+-------------------------+ |
@@ -135,8 +125,8 @@ The window avoids generic "4 stat cards + decorative sidebar" templates. Every p
 
 | Decision | One-Line Reason |
 |---|---|
-| `black-pearl` Dark Mode default + Light toggle | Dark slate-blue prevents bright surround glare while inspecting image contrast, while Light Mode ensures readability on classroom projectors. |
-| Single warm amber accent (`accent.signal`) | Separates live status, active pipeline step, and Otsu $T$ markers from the cool blue UI chrome without scattering multiple competing colors. |
+| Light mode only, neutral gray surfaces | Matches the look of standard Windows desktop tools, reads well on classroom projectors, and removes a theme toggle the team would have to test twice. |
+| Single warm amber accent (`accent.signal`) | Separates live status, active pipeline step, and Otsu $T$ markers from the blue action color without scattering competing colors. |
 | `Segoe UI` + `Consolas` pairing | Native Windows rendering gives sharp text without asset setup, and fixed-width `Consolas` stops live FPS/histogram readouts from shifting horizontally. |
 | Persistent bottom Histogram Dock | Keeps the mandatory Before/After histogram comparison visible across all 8 methods and multi-step pipelines without switching tabs. |
 | Explicit Up/Down buttons in Pipeline Builder | Guarantees full keyboard accessibility and deterministic reordering in CustomTkinter compared to drag-and-drop alone. |
@@ -146,7 +136,7 @@ The window avoids generic "4 stat cards + decorative sidebar" templates. Every p
 ## 8. Pre-Implementation UI Checklist (Delivery Gate Reference)
 
 Before any UI PR is merged into `main`, verify:
-- [ ] Both Light and Dark modes work cleanly with zero unreadable text or clipped controls (R-34).
+- [ ] Light mode works cleanly with zero unreadable text or clipped controls, and every color comes from the token table in section 2.
 - [ ] Every interactive button, dropdown, checkbox, and slider performs a real action (R-26).
 - [ ] Empty, loading, and error states are implemented and tested for all 4 input modes (R-27).
 - [ ] All controls are reachable via `Tab` and key shortcuts work (`Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc`) (R-32).
