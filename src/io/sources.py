@@ -45,15 +45,17 @@ class MediaError(Exception):
 class MediaSource(Protocol):
     """Protokol umum untuk seluruh sumber media pada modul media-io."""
 
-    def get_latest_frame(self) -> np.ndarray:
-        """Mengembalikan frame preview BGR uint8 terbaru."""
+    source_type: SourceType
+
+    def open(self) -> None:
+        """Membuka sumber media dan menyiapkan pembacaan frame."""
         ...
 
-    def get_full_frame(self) -> np.ndarray:
-        """Mengembalikan frame resolusi asli BGR uint8 terbaru."""
+    def read_latest(self) -> np.ndarray | None:
+        """Mengembalikan frame preview BGR uint8 terbaru atau None jika belum tersedia."""
         ...
 
-    def get_info(self) -> MediaInfo:
+    def info(self) -> MediaInfo:
         """Mengembalikan metadata MediaInfo sumber saat ini."""
         ...
 
@@ -118,17 +120,43 @@ def _sanitize_fps(raw_fps: float) -> float:
 class PhotoSource:
     """Sumber media untuk satu file foto lokal."""
 
+    source_type: SourceType = "photo"
+
     def __init__(
         self,
         path: str | Path,
         max_preview_edge: int = PHOTO_MAX_PREVIEW_EDGE,
     ) -> None:
-        """Membaca foto dari disk secara aman terhadap path berspasi atau Unicode."""
-        file_path = Path(path)
-        if not file_path.is_file():
-            raise MediaError(f"File foto tidak ditemukan: {file_path}")
+        """Menyiapkan path foto lokal sebelum dibuka lewat open()."""
+        self._path = Path(path)
+        self._max_preview_edge = max_preview_edge
+        self._full_frame: np.ndarray | None = None
+        self._preview_frame: np.ndarray | None = None
+        self._width = 0
+        self._height = 0
+        self._opened = False
 
-        ext = file_path.suffix.lower()
+    @property
+    def path(self) -> Path:
+        """Mengembalikan path file foto sumber."""
+        return self._path
+
+    @property
+    def original_full_bgr(self) -> np.ndarray:
+        """Mengembalikan salinan frame asli beresolusi penuh untuk kebutuhan ekspor."""
+        if not self._opened or self._full_frame is None:
+            raise MediaError("Sumber foto belum dibuka atau sudah ditutup.")
+        return self._full_frame.copy()
+
+    def open(self) -> None:
+        """Membaca foto dari disk secara aman terhadap path berspasi atau Unicode."""
+        if self._opened:
+            return
+
+        if not self._path.is_file():
+            raise MediaError(f"File foto tidak ditemukan: {self._path}")
+
+        ext = self._path.suffix.lower()
         if ext not in SUPPORTED_PHOTO_EXTENSIONS:
             supported = ", ".join(SUPPORTED_PHOTO_EXTENSIONS)
             raise MediaError(
@@ -136,48 +164,49 @@ class PhotoSource:
             )
 
         try:
-            raw_bytes = np.fromfile(str(file_path), dtype=np.uint8)
+            raw_bytes = np.fromfile(str(self._path), dtype=np.uint8)
         except OSError as exc:
-            raise MediaError(f"Gagal membaca file foto '{file_path}': {exc}") from exc
+            raise MediaError(f"Gagal membaca file foto '{self._path}': {exc}") from exc
 
         if raw_bytes.size == 0:
-            raise MediaError(f"File foto kosong atau tidak dapat dibaca: {file_path}")
+            raise MediaError(f"File foto kosong atau tidak dapat dibaca: {self._path}")
 
         decoded = cv2.imdecode(raw_bytes, cv2.IMREAD_COLOR)
         if decoded is None or decoded.size == 0:
-            raise MediaError(f"File foto korup atau gagal didekode: {file_path}")
+            raise MediaError(f"File foto korup atau gagal didekode: {self._path}")
 
-        self._path = file_path
-        self._full_frame = normalize_bgr_uint8(decoded)
-        self._preview_frame = scale_preview_frame(self._full_frame, max_preview_edge)
-        self._height, self._width = self._full_frame.shape[:2]
-        self._closed = False
-
-    @property
-    def path(self) -> Path:
-        """Mengembalikan path file foto sumber."""
-        return self._path
+        full_frame = normalize_bgr_uint8(decoded)
+        preview_frame = scale_preview_frame(full_frame, self._max_preview_edge)
+        self._full_frame = full_frame
+        self._preview_frame = preview_frame
+        self._height, self._width = full_frame.shape[:2]
+        self._opened = True
 
     def is_open(self) -> bool:
-        """Mengembalikan True selama sumber foto belum ditutup."""
-        return not self._closed
+        """Mengembalikan True selama sumber foto sedang terbuka."""
+        return self._opened
+
+    def read_latest(self) -> np.ndarray | None:
+        """Mengembalikan salinan frame preview BGR uint8 atau None jika belum dibuka."""
+        if not self._opened or self._preview_frame is None:
+            return None
+        return self._preview_frame.copy()
 
     def get_latest_frame(self) -> np.ndarray:
-        """Mengembalikan salinan frame preview BGR uint8."""
-        if self._closed:
-            raise MediaError("Sumber foto sudah ditutup.")
-        return self._preview_frame.copy()
+        """Mengembalikan salinan frame preview BGR uint8 atau melempar MediaError."""
+        frame = self.read_latest()
+        if frame is None:
+            raise MediaError("Sumber foto belum dibuka atau sudah ditutup.")
+        return frame
 
     def get_full_frame(self) -> np.ndarray:
         """Mengembalikan salinan frame asli beresolusi penuh."""
-        if self._closed:
-            raise MediaError("Sumber foto sudah ditutup.")
-        return self._full_frame.copy()
+        return self.original_full_bgr
 
-    def get_info(self) -> MediaInfo:
+    def info(self) -> MediaInfo:
         """Mengembalikan metadata foto yang sedang dimuat."""
         return MediaInfo(
-            source_type="photo",
+            source_type=self.source_type,
             label=self._path.name,
             width=self._width,
             height=self._height,
@@ -186,11 +215,19 @@ class PhotoSource:
             current_frame=0,
         )
 
+    def get_info(self) -> MediaInfo:
+        """Alias kompatibilitas untuk info()."""
+        return self.info()
+
     def close(self) -> None:
-        """Menandai sumber foto ditutup."""
-        self._closed = True
+        """Membebaskan referensi frame foto dari memori."""
+        self._opened = False
+        self._full_frame = None
+        self._preview_frame = None
 
     def __enter__(self) -> PhotoSource:
+        if not self._opened:
+            self.open()
         return self
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
@@ -203,73 +240,44 @@ class VideoSource:
     def __init__(
         self,
         path: str | Path,
+        live: bool = False,
         *,
-        live_mode: bool = False,
+        live_mode: bool | None = None,
         loop: bool | None = None,
         auto_play: bool | None = None,
         max_preview_edge: int = VIDEO_MAX_PREVIEW_EDGE,
     ) -> None:
-        """Membuka file video lokal dan menyiapkan worker thread pembaca frame."""
-        file_path = Path(path)
-        if not file_path.is_file():
-            raise MediaError(f"File video tidak ditemukan: {file_path}")
-
-        ext = file_path.suffix.lower()
-        if ext not in SUPPORTED_VIDEO_EXTENSIONS:
-            supported = ", ".join(SUPPORTED_VIDEO_EXTENSIONS)
-            raise MediaError(
-                f"Format video '{ext or 'tanpa ekstensi'}' tidak didukung. Gunakan: {supported}."
-            )
-
-        cap = cv2.VideoCapture(str(file_path))
-        if cap is None or not cap.isOpened():
-            if cap is not None:
-                cap.release()
-            raise MediaError(f"Gagal membuka file video: {file_path}")
-
-        ret, first_frame = cap.read()
-        if not ret or first_frame is None or first_frame.size == 0:
-            cap.release()
-            raise MediaError(
-                f"Video tidak memiliki frame yang dapat didekode atau file korup: {file_path}"
-            )
-
-        normalized_first = normalize_bgr_uint8(first_frame)
-        height, width = normalized_first.shape[:2]
-        fps = _sanitize_fps(float(cap.get(cv2.CAP_PROP_FPS)))
-        raw_total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        total_frames = max(1, raw_total)
-
-        self._path = file_path
-        self._source_type: SourceType = "live_video" if live_mode else "video_file"
-        self._loop = True if loop is None and live_mode else bool(loop)
-        should_auto_play = True if auto_play is None and live_mode else bool(auto_play)
+        """Menyiapkan konfigurasi VideoSource sebelum dibuka lewat open()."""
+        effective_live = bool(live if live_mode is None else live_mode)
+        self._path = Path(path)
+        self._source_type: SourceType = "live_video" if effective_live else "video_file"
+        self._default_loop = True if loop is None and effective_live else bool(loop)
+        self._default_auto_play = (
+            True if auto_play is None and effective_live else bool(auto_play)
+        )
         self._max_preview_edge = max_preview_edge
 
-        self._cap = cap
-        self._width = width
-        self._height = height
-        self._fps = fps
-        self._total_frames = total_frames
+        self._loop = self._default_loop
+        self._cap: cv2.VideoCapture | None = None
+        self._width = 0
+        self._height = 0
+        self._fps = _DEFAULT_FPS
+        self._total_frames = 0
         self._current_frame = 0
-        self._latest_full_frame = normalized_first
-        self._latest_preview_frame = scale_preview_frame(normalized_first, max_preview_edge)
+        self._latest_full_frame: np.ndarray | None = None
+        self._latest_preview_frame: np.ndarray | None = None
 
         self._lock = threading.Lock()
         self._cap_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._play_event = threading.Event()
-        self._closed = False
+        self._worker: threading.Thread | None = None
+        self._opened = False
 
-        if should_auto_play:
-            self._play_event.set()
-
-        self._worker = threading.Thread(
-            target=self._read_loop,
-            name=f"miaw-video-{self._source_type}",
-            daemon=True,
-        )
-        self._worker.start()
+    @property
+    def source_type(self) -> SourceType:
+        """Mengembalikan tipe sumber ('video_file' atau 'live_video')."""
+        return self._source_type
 
     @property
     def path(self) -> Path:
@@ -282,23 +290,83 @@ class VideoSource:
         with self._lock:
             return self._loop
 
+    @property
+    def is_playing(self) -> bool:
+        """Mengembalikan True jika video sedang dalam status play."""
+        return self._opened and self._play_event.is_set()
+
+    def open(self) -> None:
+        """Membuka capture file video lokal dan memulai worker thread pembaca frame."""
+        if self._opened:
+            return
+
+        if not self._path.is_file():
+            raise MediaError(f"File video tidak ditemukan: {self._path}")
+
+        ext = self._path.suffix.lower()
+        if ext not in SUPPORTED_VIDEO_EXTENSIONS:
+            supported = ", ".join(SUPPORTED_VIDEO_EXTENSIONS)
+            raise MediaError(
+                f"Format video '{ext or 'tanpa ekstensi'}' tidak didukung. Gunakan: {supported}."
+            )
+
+        cap = cv2.VideoCapture(str(self._path))
+        if cap is None or not cap.isOpened():
+            if cap is not None:
+                cap.release()
+            raise MediaError(f"Gagal membuka file video: {self._path}")
+
+        ret, first_frame = cap.read()
+        if not ret or first_frame is None or first_frame.size == 0:
+            cap.release()
+            raise MediaError(
+                f"Video tidak memiliki frame yang dapat didekode atau file korup: {self._path}"
+            )
+
+        normalized_first = normalize_bgr_uint8(first_frame)
+        height, width = normalized_first.shape[:2]
+        fps = _sanitize_fps(float(cap.get(cv2.CAP_PROP_FPS)))
+        raw_total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        total_frames = max(1, raw_total)
+
+        self._cap = cap
+        self._width = width
+        self._height = height
+        self._fps = fps
+        self._total_frames = total_frames
+        self._current_frame = 0
+        self._latest_full_frame = normalized_first
+        self._latest_preview_frame = scale_preview_frame(
+            normalized_first, self._max_preview_edge
+        )
+        self._loop = self._default_loop
+
+        self._stop_event = threading.Event()
+        self._play_event = threading.Event()
+        if self._default_auto_play:
+            self._play_event.set()
+
+        self._opened = True
+        self._worker = threading.Thread(
+            target=self._read_loop,
+            name=f"miaw-video-{self._source_type}",
+            daemon=True,
+        )
+        self._worker.start()
+
     def set_loop(self, enabled: bool) -> None:
         """Mengaktifkan atau menonaktifkan mode loop video."""
         with self._lock:
             self._loop = bool(enabled)
 
     def is_open(self) -> bool:
-        """Mengembalikan True selama VideoSource masih aktif."""
-        return not self._closed
-
-    def is_playing(self) -> bool:
-        """Mengembalikan True jika video sedang dalam status play."""
-        return not self._closed and self._play_event.is_set()
+        """Mengembalikan True selama VideoSource sedang aktif."""
+        return self._opened
 
     def play(self) -> None:
         """Memulai atau melanjutkan pemutaran frame video."""
-        if self._closed:
-            raise MediaError("Sumber video sudah ditutup.")
+        if not self._opened:
+            raise MediaError("Sumber video belum dibuka atau sudah ditutup.")
         self._play_event.set()
 
     def pause(self) -> None:
@@ -307,7 +375,7 @@ class VideoSource:
 
     def toggle_play(self) -> bool:
         """Mengubah status play/pause dan mengembalikan status play terbaru."""
-        if self.is_playing():
+        if self.is_playing:
             self.pause()
             return False
         self.play()
@@ -315,12 +383,12 @@ class VideoSource:
 
     def seek(self, frame_idx: int) -> np.ndarray:
         """Melompat ke indeks frame tertentu secara aman dan mengembalikan frame preview."""
-        if self._closed:
-            raise MediaError("Sumber video sudah ditutup.")
+        if not self._opened:
+            raise MediaError("Sumber video belum dibuka atau sudah ditutup.")
 
         clamped_idx = max(0, min(int(frame_idx), self._total_frames - 1))
         with self._cap_lock:
-            if self._closed or not self._cap.isOpened():
+            if not self._opened or self._cap is None or not self._cap.isOpened():
                 raise MediaError("Sumber video sudah ditutup.")
             self._cap.set(cv2.CAP_PROP_POS_FRAMES, clamped_idx)
             ret, frame = self._cap.read()
@@ -337,21 +405,32 @@ class VideoSource:
             self._current_frame = clamped_idx
         return preview.copy()
 
+    def read_latest(self) -> np.ndarray | None:
+        """Mengembalikan salinan frame preview terbaru atau None jika belum dibuka."""
+        if not self._opened:
+            return None
+        with self._lock:
+            if self._latest_preview_frame is None:
+                return None
+            return self._latest_preview_frame.copy()
+
     def get_latest_frame(self) -> np.ndarray:
         """Mengembalikan salinan frame preview BGR uint8 terbaru."""
-        if self._closed:
-            raise MediaError("Sumber video sudah ditutup.")
-        with self._lock:
-            return self._latest_preview_frame.copy()
+        frame = self.read_latest()
+        if frame is None:
+            raise MediaError("Sumber video belum dibuka atau sudah ditutup.")
+        return frame
 
     def get_full_frame(self) -> np.ndarray:
         """Mengembalikan salinan frame resolusi asli BGR uint8 terbaru."""
-        if self._closed:
-            raise MediaError("Sumber video sudah ditutup.")
+        if not self._opened:
+            raise MediaError("Sumber video belum dibuka atau sudah ditutup.")
         with self._lock:
+            if self._latest_full_frame is None:
+                raise MediaError("Frame video belum tersedia.")
             return self._latest_full_frame.copy()
 
-    def get_info(self) -> MediaInfo:
+    def info(self) -> MediaInfo:
         """Mengembalikan metadata MediaInfo video saat ini."""
         with self._lock:
             current_frame = self._current_frame
@@ -364,6 +443,10 @@ class VideoSource:
             total_frames=self._total_frames,
             current_frame=current_frame,
         )
+
+    def get_info(self) -> MediaInfo:
+        """Alias kompatibilitas untuk info()."""
+        return self.info()
 
     def _read_loop(self) -> None:
         """Loop worker thread untuk membaca frame video sesuai interval FPS."""
@@ -379,7 +462,7 @@ class VideoSource:
             next_index: int | None = None
 
             with self._cap_lock:
-                if self._stop_event.is_set() or not self._cap.isOpened():
+                if self._stop_event.is_set() or self._cap is None or not self._cap.isOpened():
                     break
                 ret, raw_frame = self._cap.read()
                 if ret and raw_frame is not None and raw_frame.size > 0:
@@ -415,18 +498,26 @@ class VideoSource:
 
     def close(self) -> None:
         """Menghentikan worker thread dan melepaskan cv2.VideoCapture."""
-        if self._closed:
+        if not self._opened:
             return
-        self._closed = True
+        self._opened = False
         self._stop_event.set()
         self._play_event.set()
-        if self._worker.is_alive() and threading.current_thread() is not self._worker:
+        if (
+            self._worker is not None
+            and self._worker.is_alive()
+            and threading.current_thread() is not self._worker
+        ):
             self._worker.join(timeout=THREAD_JOIN_TIMEOUT_SEC)
+        self._worker = None
         with self._cap_lock:
             if self._cap is not None:
                 self._cap.release()
+                self._cap = None
 
     def __enter__(self) -> VideoSource:
+        if not self._opened:
+            self.open()
         return self
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
@@ -436,21 +527,48 @@ class VideoSource:
 class CameraSource:
     """Sumber media untuk Live Kamera dengan dukungan Freeze/Resume."""
 
+    source_type: SourceType = "live_camera"
+
     def __init__(
         self,
         device_index: int = 0,
         max_preview_edge: int = CAMERA_MAX_PREVIEW_EDGE,
         capture_factory: Callable[..., Any] | None = None,
     ) -> None:
-        """Membuka perangkat kamera berdasarkan indeks dan memulai worker thread."""
-        if int(device_index) < 0:
-            raise MediaError(f"Indeks kamera tidak valid: {device_index}. Harus >= 0.")
-
+        """Menyiapkan konfigurasi perangkat kamera sebelum dibuka lewat open()."""
         self._device_index = int(device_index)
         self._max_preview_edge = max_preview_edge
-        factory = cv2.VideoCapture if capture_factory is None else capture_factory
+        self._factory = cv2.VideoCapture if capture_factory is None else capture_factory
 
-        cap = self._open_capture(factory, self._device_index)
+        self._cap: Any = None
+        self._width = 0
+        self._height = 0
+        self._fps = _DEFAULT_FPS
+        self._frame_counter = 0
+
+        self._latest_full_frame: np.ndarray | None = None
+        self._latest_preview_frame: np.ndarray | None = None
+        self._frozen = False
+        self._frozen_full_frame: np.ndarray | None = None
+        self._frozen_preview_frame: np.ndarray | None = None
+
+        self._lock = threading.Lock()
+        self._cap_lock = threading.Lock()
+        self._stop_event = threading.Event()
+        self._worker: threading.Thread | None = None
+        self._opened = False
+
+    def open(self) -> None:
+        """Membuka perangkat kamera berdasarkan indeks dan memulai worker thread."""
+        if self._opened:
+            return
+
+        if self._device_index < 0:
+            raise MediaError(
+                f"Indeks kamera tidak valid: {self._device_index}. Harus >= 0."
+            )
+
+        cap = self._open_capture(self._factory, self._device_index)
         if cap is None or not cap.isOpened():
             if cap is not None:
                 cap.release()
@@ -474,18 +592,16 @@ class CameraSource:
         self._height = height
         self._fps = fps
         self._frame_counter = 1
-
         self._latest_full_frame = normalized_first
-        self._latest_preview_frame = scale_preview_frame(normalized_first, max_preview_edge)
+        self._latest_preview_frame = scale_preview_frame(
+            normalized_first, self._max_preview_edge
+        )
         self._frozen = False
-        self._frozen_full_frame: np.ndarray | None = None
-        self._frozen_preview_frame: np.ndarray | None = None
+        self._frozen_full_frame = None
+        self._frozen_preview_frame = None
 
-        self._lock = threading.Lock()
-        self._cap_lock = threading.Lock()
         self._stop_event = threading.Event()
-        self._closed = False
-
+        self._opened = True
         self._worker = threading.Thread(
             target=self._capture_loop,
             name=f"miaw-camera-{self._device_index}",
@@ -512,29 +628,30 @@ class CameraSource:
         """Mengembalikan indeks kamera yang dibuka."""
         return self._device_index
 
-    def is_open(self) -> bool:
-        """Mengembalikan True selama CameraSource masih aktif."""
-        return not self._closed
-
+    @property
     def is_frozen(self) -> bool:
         """Mengembalikan True jika tampilan kamera sedang di-freeze."""
         with self._lock:
             return self._frozen
 
+    def is_open(self) -> bool:
+        """Mengembalikan True selama CameraSource masih aktif."""
+        return self._opened
+
     def freeze(self) -> None:
         """Membekukan frame kamera terakhir untuk inspeksi detail."""
-        if self._closed:
-            raise MediaError("Sumber kamera sudah ditutup.")
+        if not self._opened:
+            raise MediaError("Sumber kamera belum dibuka atau sudah ditutup.")
         with self._lock:
-            if not self._frozen:
+            if not self._frozen and self._latest_full_frame is not None and self._latest_preview_frame is not None:
                 self._frozen = True
                 self._frozen_full_frame = self._latest_full_frame.copy()
                 self._frozen_preview_frame = self._latest_preview_frame.copy()
 
     def resume(self) -> None:
         """Melanjutkan pembaruan frame live dari kamera."""
-        if self._closed:
-            raise MediaError("Sumber kamera sudah ditutup.")
+        if not self._opened:
+            raise MediaError("Sumber kamera belum dibuka atau sudah ditutup.")
         with self._lock:
             self._frozen = False
             self._frozen_full_frame = None
@@ -542,36 +659,47 @@ class CameraSource:
 
     def toggle_freeze(self) -> bool:
         """Mengubah status freeze/resume dan mengembalikan status freeze terbaru."""
-        if self.is_frozen():
+        if self.is_frozen:
             self.resume()
             return False
         self.freeze()
         return True
 
-    def get_latest_frame(self) -> np.ndarray:
-        """Mengembalikan frame preview terbaru (atau frame beku saat mode Freeze)."""
-        if self._closed:
-            raise MediaError("Sumber kamera sudah ditutup.")
+    def read_latest(self) -> np.ndarray | None:
+        """Mengembalikan frame preview terbaru (atau frame beku) atau None jika belum dibuka."""
+        if not self._opened:
+            return None
         with self._lock:
             if self._frozen and self._frozen_preview_frame is not None:
                 return self._frozen_preview_frame.copy()
+            if self._latest_preview_frame is None:
+                return None
             return self._latest_preview_frame.copy()
+
+    def get_latest_frame(self) -> np.ndarray:
+        """Mengembalikan frame preview terbaru (atau frame beku saat mode Freeze)."""
+        frame = self.read_latest()
+        if frame is None:
+            raise MediaError("Sumber kamera belum dibuka atau sudah ditutup.")
+        return frame
 
     def get_full_frame(self) -> np.ndarray:
         """Mengembalikan frame resolusi penuh terbaru (atau frame beku saat mode Freeze)."""
-        if self._closed:
-            raise MediaError("Sumber kamera sudah ditutup.")
+        if not self._opened:
+            raise MediaError("Sumber kamera belum dibuka atau sudah ditutup.")
         with self._lock:
             if self._frozen and self._frozen_full_frame is not None:
                 return self._frozen_full_frame.copy()
+            if self._latest_full_frame is None:
+                raise MediaError("Frame kamera belum tersedia.")
             return self._latest_full_frame.copy()
 
-    def get_info(self) -> MediaInfo:
+    def info(self) -> MediaInfo:
         """Mengembalikan metadata MediaInfo kamera saat ini."""
         with self._lock:
             current_frame = self._frame_counter
         return MediaInfo(
-            source_type="live_camera",
+            source_type=self.source_type,
             label=f"Kamera {self._device_index}",
             width=self._width,
             height=self._height,
@@ -580,11 +708,15 @@ class CameraSource:
             current_frame=current_frame,
         )
 
+    def get_info(self) -> MediaInfo:
+        """Alias kompatibilitas untuk info()."""
+        return self.info()
+
     def _capture_loop(self) -> None:
         """Membaca frame terbaru secara kontinyu tanpa menumpuk antrean frame lama."""
         while not self._stop_event.is_set():
             with self._cap_lock:
-                if self._stop_event.is_set() or not self._cap.isOpened():
+                if self._stop_event.is_set() or self._cap is None or not self._cap.isOpened():
                     break
                 ret, raw_frame = self._cap.read()
 
@@ -599,17 +731,25 @@ class CameraSource:
 
     def close(self) -> None:
         """Menghentikan worker thread dan melepaskan kamera agar lampu webcam mati."""
-        if self._closed:
+        if not self._opened:
             return
-        self._closed = True
+        self._opened = False
         self._stop_event.set()
-        if self._worker.is_alive() and threading.current_thread() is not self._worker:
+        if (
+            self._worker is not None
+            and self._worker.is_alive()
+            and threading.current_thread() is not self._worker
+        ):
             self._worker.join(timeout=THREAD_JOIN_TIMEOUT_SEC)
+        self._worker = None
         with self._cap_lock:
             if self._cap is not None:
                 self._cap.release()
+                self._cap = None
 
     def __enter__(self) -> CameraSource:
+        if not self._opened:
+            self.open()
         return self
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
@@ -636,6 +776,7 @@ class MediaController:
         """Menutup sumber sebelumnya lalu membuka mode Upload Foto."""
         self.close()
         source = PhotoSource(path, max_preview_edge=max_preview_edge)
+        source.open()
         self._active_source = source
         return source
 
@@ -651,11 +792,12 @@ class MediaController:
         self.close()
         source = VideoSource(
             path,
-            live_mode=False,
+            live=False,
             loop=loop,
             auto_play=auto_play,
             max_preview_edge=max_preview_edge,
         )
+        source.open()
         self._active_source = source
         return source
 
@@ -669,11 +811,12 @@ class MediaController:
         self.close()
         source = VideoSource(
             path,
-            live_mode=True,
+            live=True,
             loop=True,
             auto_play=True,
             max_preview_edge=max_preview_edge,
         )
+        source.open()
         self._active_source = source
         return source
 
@@ -691,6 +834,7 @@ class MediaController:
             max_preview_edge=max_preview_edge,
             capture_factory=capture_factory,
         )
+        source.open()
         self._active_source = source
         return source
 
@@ -700,6 +844,12 @@ class MediaController:
             raise MediaError("Belum ada sumber media yang aktif.")
         return self._active_source
 
+    def read_latest(self) -> np.ndarray | None:
+        """Mengembalikan frame preview terbaru dari sumber aktif atau None jika kosong."""
+        if self._active_source is None or not self._active_source.is_open():
+            return None
+        return self._active_source.read_latest()
+
     def get_latest_frame(self) -> np.ndarray:
         """Mengembalikan frame preview terbaru dari sumber aktif."""
         return self._require_source().get_latest_frame()
@@ -708,9 +858,13 @@ class MediaController:
         """Mengembalikan frame resolusi penuh terbaru dari sumber aktif."""
         return self._require_source().get_full_frame()
 
-    def get_info(self) -> MediaInfo:
+    def info(self) -> MediaInfo:
         """Mengembalikan metadata MediaInfo dari sumber aktif."""
-        return self._require_source().get_info()
+        return self._require_source().info()
+
+    def get_info(self) -> MediaInfo:
+        """Alias kompatibilitas untuk info()."""
+        return self.info()
 
     def play(self) -> None:
         """Memulai pemutaran jika sumber aktif adalah VideoSource."""
