@@ -64,14 +64,15 @@ Ketiga kelas berbagi method dasar yang sama sehingga UI cukup memegang satu obje
 |---|---|---|---|
 | `source_type` | `"photo"` | `"video_file"` (atau `"live_video"` jika `live=True`) | `"live_camera"` |
 | `open() -> None` | Baca file, lempar `MediaError` jika gagal | Buka capture + mulai worker thread | Buka kamera + mulai worker thread |
-| `read_latest() -> np.ndarray \| None` | Frame preview BGR uint8 (sisi terpanjang <= `960px`) | Frame preview terbaru (<= `720px`), `None` jika belum ada frame baru | Frame preview terbaru (<= `720px`), `None` jika belum ada frame baru |
+| `read_latest() -> np.ndarray \| None` | Frame preview BGR uint8 (sisi terpanjang <= `960px`) | Salinan frame preview terbaru (<= `720px`), `None` jika belum dibuka | Salinan frame preview terbaru (<= `720px`) atau frame beku, `None` jika belum dibuka |
 | `info() -> MediaInfo` | Ya | Ya | Ya |
 | `close() -> None` | Bebaskan memori | Stop thread (`join(timeout=1.5)`) + `cap.release()` | Stop thread + `cap.release()` |
-| Kontrol tambahan | `original_full_bgr: np.ndarray` (untuk export resolusi penuh) | `play()`, `pause()`, `seek(frame_idx: int)`, `set_loop(enabled: bool)`, `is_playing: bool` | `freeze()`, `resume()`, `is_frozen: bool` |
+| Kontrol tambahan | `original_full_bgr: np.ndarray` (untuk export resolusi penuh) | `play()`, `pause()`, `seek(frame_idx: int)`, `set_loop(enabled: bool)`, property `is_playing` | `freeze()`, `resume()`, method `is_frozen()` |
 
-- `VideoSource(path, live=True)` adalah mode **Live Video**: otomatis `play()` setelah `open()` dan `loop` aktif sejak awal. `VideoSource(path, live=False)` mulai dalam keadaan diputar (`is_playing=True`) setelah `open()`.
-- Setelah `seek(frame_idx)`, `read_latest()` berikutnya wajib mengembalikan frame di posisi baru walaupun video sedang dijeda, agar preview ikut berubah saat slider seek digeser.
-- `CameraSource` dalam keadaan `freeze()` mengembalikan `None` dari `read_latest()` (frame terakhir tetap tampil di UI).
+- `VideoSource(path, live=True)` adalah mode **Live Video**: otomatis `play()` setelah `open()` dan `loop` aktif sejak awal. `VideoSource(path, live=False)` mulai dalam keadaan dijeda di frame pertama setelah `open()`.
+- `read_latest()` boleh mengembalikan frame yang sama berulang kali. UI mendeteksi frame baru lewat `info().current_frame` (indeks frame untuk video, penghitung frame untuk kamera) agar tidak memproses ulang frame yang sama.
+- `seek(frame_idx)` langsung memperbarui frame preview dan `current_frame`, sehingga preview ikut berubah walaupun video sedang dijeda.
+- `CameraSource` dalam keadaan `freeze()` mengembalikan frame beku dari `read_latest()`.
 - Downscale preview dilakukan di dalam kelas sumber, sehingga frame dari `read_latest()` siap langsung dikirim ke `image-engine` dan `histogram`.
 
 ### Aturan Threading & Performa

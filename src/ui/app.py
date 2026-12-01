@@ -33,6 +33,12 @@ LOADING_TEXT = {
 VIDEO_KINDS = ("video_file", "live_video")
 
 
+def _flag(source: Any, name: str) -> bool:
+    """Membaca status sumber yang bisa berupa property (`is_playing`) atau method (`is_frozen()`)."""
+    value = getattr(source, name)
+    return bool(value() if callable(value) else value)
+
+
 class MiawCitraApp(ctk.CTk):
     """Window utama 1280x800 (minimum 1024x680)."""
 
@@ -52,6 +58,8 @@ class MiawCitraApp(ctk.CTk):
         self._loop = False
         self._raw: np.ndarray | None = None
         self._dirty = False
+        self._frame_key: int | None = None
+        self._force_pull = False
         self._process_error: str | None = None
         self._banner_error = False
         self._frames_rendered = 0
@@ -196,6 +204,8 @@ class MiawCitraApp(ctk.CTk):
         kind = job["kind"]
         self.header.set_save_enabled(True)
         self._frames_rendered = 0
+        self._frame_key = None
+        self._force_pull = True
         self._fps_window_start = time.perf_counter()
         if kind == "photo":
             self.stage.configure_transport(None)
@@ -258,9 +268,10 @@ class MiawCitraApp(ctk.CTk):
             return
         try:
             if self._kind in VIDEO_KINDS:
-                source.pause() if source.is_playing else source.play()
+                source.pause() if _flag(source, "is_playing") else source.play()
             elif self._kind == "live_camera":
-                source.resume() if source.is_frozen else source.freeze()
+                source.resume() if _flag(source, "is_frozen") else source.freeze()
+                self._force_pull = True
         except Exception as error:  # noqa: BLE001
             self._show_error(f"Kontrol pemutaran gagal: {error}", [("Tutup", self._hide_banner)])
 
@@ -268,6 +279,7 @@ class MiawCitraApp(ctk.CTk):
         if self._source is not None and self._kind in VIDEO_KINDS:
             try:
                 self._source.seek(frame_idx)
+                self._force_pull = True
             except Exception as error:  # noqa: BLE001
                 self._show_error(f"Seek video gagal: {error}", [("Tutup", self._hide_banner)])
 
@@ -439,10 +451,18 @@ class MiawCitraApp(ctk.CTk):
             self._tick_job = self.after(TICK_MS, self._tick)
 
     def _pull_frame(self) -> None:
-        if self._source is None or self._kind == "photo":
+        """Ambil frame hanya jika `info().current_frame` berubah (read_latest bisa mengulang frame lama)."""
+        source = self._source
+        if source is None or self._kind == "photo":
             return
-        frame = self._source.read_latest()
+        frozen = self._kind == "live_camera" and _flag(source, "is_frozen")
+        key = source.info().current_frame
+        if not self._force_pull and (frozen or key == self._frame_key):
+            return
+        frame = source.read_latest()
         if frame is not None:
+            self._frame_key = key
+            self._force_pull = False
             self._raw = frame
             self._dirty = True
 
@@ -461,17 +481,17 @@ class MiawCitraApp(ctk.CTk):
         elif self._kind == "photo":
             self.header.set_status("FOTO")
         elif self._kind in VIDEO_KINDS:
-            self.header.set_status("PLAYING" if source.is_playing else "PAUSED")
+            self.header.set_status("PLAYING" if _flag(source, "is_playing") else "PAUSED")
         else:
-            self.header.set_status("PAUSED" if source.is_frozen else "LIVE")
+            self.header.set_status("PAUSED" if _flag(source, "is_frozen") else "LIVE")
 
         if source is not None and self._kind in VIDEO_KINDS:
             info = source.info()
             self.stage.update_video_transport(
-                source.is_playing, info.current_frame, info.total_frames, info.fps, self._loop
+                _flag(source, "is_playing"), info.current_frame, info.total_frames, info.fps, self._loop
             )
         elif source is not None and self._kind == "live_camera":
-            self.stage.update_camera_transport(source.is_frozen)
+            self.stage.update_camera_transport(_flag(source, "is_frozen"))
 
         now = time.perf_counter()
         if now >= self._metrics_due:
