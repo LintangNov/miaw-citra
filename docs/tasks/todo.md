@@ -25,7 +25,7 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
   - Verify: `pytest tests/test_image_engine.py -k "enhancement"` lolos seluruh kasus.
   - Files: `src/engine/enhancement.py`, `tests/test_image_engine.py`.
 
-- [ ] **T-1.2: Implementasi `PipelineEngine` dan `METHOD_REGISTRY`**
+- [x] **T-1.2: Implementasi `PipelineEngine` dan `METHOD_REGISTRY`**
   - Acceptance: Mendukung `add_step`, `remove_step`, `move_step` (naik/turun), `set_step_enabled`, `update_step_param`, dan `run()` secara berurutan; pipeline kosong mengembalikan frame asli tanpa error.
   - Verify: `pytest tests/test_image_engine.py -k "pipeline"` lolos, termasuk uji urutan `equalization -> gamma -> negative` vs urutan terbalik menghasilkan output berbeda.
   - Files: `src/engine/pipeline.py`, `tests/test_image_engine.py`.
