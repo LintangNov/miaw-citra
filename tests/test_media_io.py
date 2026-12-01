@@ -6,7 +6,6 @@ from pathlib import Path
 import sys
 import threading
 import time
-from typing import Any
 
 import cv2
 import numpy as np
@@ -59,7 +58,7 @@ def _write_synthetic_mp4(
             val = min(255, 20 + idx * 28)
             frame = np.zeros((height, width, 3), dtype=np.uint8)
             frame[:, :, 0] = val
-            frame[:, :, 1] = (255 - val)
+            frame[:, :, 1] = 255 - val
             frame[:, :, 2] = 64
             writer.write(frame)
             frames.append(frame)
@@ -110,17 +109,22 @@ def test_source_module_boundary_no_ui_imports() -> None:
     assert "tkinter" not in sys.modules
 
 
-def test_source_photo_loads_unicode_and_spaced_path_with_preview_scaling(
+def test_source_photo_explicit_open_and_context_manager(
     tmp_path: Path,
 ) -> None:
-    """PhotoSource harus membaca path berspasi/Unicode dan menjaga resolusi asli."""
+    """PhotoSource mendukung open()/read_latest()/info()/original_full_bgr serta context manager."""
     photo_path = tmp_path / "KULIAH Semester 5" / "citra uji_é.png"
     original = _write_synthetic_png(photo_path, width=1600, height=1000)
 
-    with PhotoSource(photo_path) as source:
-        info = source.get_info()
-        preview = source.get_latest_frame()
-        full = source.get_full_frame()
+    source = PhotoSource(photo_path)
+    assert source.source_type == "photo"
+    assert source.read_latest() is None
+
+    source.open()
+    try:
+        info = source.info()
+        preview = source.read_latest()
+        full = source.original_full_bgr
 
         assert info.source_type == "photo"
         assert info.label == photo_path.name
@@ -130,111 +134,137 @@ def test_source_photo_loads_unicode_and_spaced_path_with_preview_scaling(
 
         assert full.shape == original.shape
         assert np.array_equal(full, original)
+        assert preview is not None
         assert max(preview.shape[:2]) == PHOTO_MAX_PREVIEW_EDGE
         assert preview.shape == (600, 960, 3)
         assert preview.dtype == np.uint8
+    finally:
+        source.close()
 
+    assert source.read_latest() is None
+    with pytest.raises(MediaError):
+        _ = source.original_full_bgr
     with pytest.raises(MediaError):
         source.get_latest_frame()
+
+    with PhotoSource(photo_path) as ctx_source:
+        assert ctx_source.is_open()
+        assert ctx_source.read_latest() is not None
 
 
 def test_source_photo_rejects_missing_unsupported_and_corrupt_files(
     tmp_path: Path,
 ) -> None:
-    """PhotoSource melempar MediaError jelas untuk file hilang, ekstensi salah, atau korup."""
+    """PhotoSource melempar MediaError saat open() untuk file hilang, ekstensi salah, atau korup."""
     with pytest.raises(MediaError, match="tidak ditemukan"):
-        PhotoSource(tmp_path / "tidak_ada.png")
+        PhotoSource(tmp_path / "tidak_ada.png").open()
 
     wrong_ext = tmp_path / "catatan.txt"
     wrong_ext.write_text("bukan gambar", encoding="utf-8")
     with pytest.raises(MediaError, match="tidak didukung"):
-        PhotoSource(wrong_ext)
+        PhotoSource(wrong_ext).open()
 
     corrupt_img = tmp_path / "rusak.jpg"
     corrupt_img.write_bytes(b"not-a-valid-jpeg-payload")
     with pytest.raises(MediaError, match="korup|gagal didekode"):
-        PhotoSource(corrupt_img)
+        PhotoSource(corrupt_img).open()
 
 
 def test_source_video_file_controls_seek_play_pause_loop_and_cleanup(
     tmp_path: Path,
 ) -> None:
-    """VideoSource mendukung metadata, seek, play/pause, loop, dan cleanup thread."""
+    """VideoSource mendukung open(), read_latest(), info(), is_playing, seek, play/pause, loop, dan close()."""
     video_path = tmp_path / "Folder Spasi" / "klip_uji.mp4"
     _write_synthetic_mp4(video_path, frame_count=8, width=1280, height=720, fps=24.0)
 
     baseline_threads = threading.active_count()
-    with VideoSource(video_path) as video:
-        info = video.get_info()
+    video = VideoSource(video_path)
+    assert video.source_type == "video_file"
+    assert video.read_latest() is None
+    assert video.is_playing is False
+
+    video.open()
+    try:
+        info = video.info()
         assert info.source_type == "video_file"
         assert info.width == 1280
         assert info.height == 720
         assert info.total_frames == 8
-        assert not video.is_playing()
+        assert video.is_playing is False
         assert not video.loop
 
-        preview = video.get_latest_frame()
+        preview = video.read_latest()
         full = video.get_full_frame()
+        assert preview is not None
         assert max(preview.shape[:2]) <= VIDEO_MAX_PREVIEW_EDGE
         assert preview.shape[:2] == (405, 720)
         assert full.shape[:2] == (720, 1280)
 
         seeked = video.seek(5)
         assert seeked.shape[:2] == (405, 720)
-        assert video.get_info().current_frame == 5
+        assert video.info().current_frame == 5
 
         seeked_clamped = video.seek(999)
         assert seeked_clamped.shape[:2] == (405, 720)
-        assert video.get_info().current_frame == 7
+        assert video.info().current_frame == 7
 
         video.set_loop(True)
         assert video.loop is True
 
         assert video.toggle_play() is True
-        assert video.is_playing() is True
+        assert video.is_playing is True
         time.sleep(0.15)
         assert video.toggle_play() is False
-        assert video.is_playing() is False
+        assert video.is_playing is False
+    finally:
+        video.close()
 
     assert not video.is_open()
+    assert video.read_latest() is None
     assert threading.active_count() <= baseline_threads + 1
 
 
 def test_source_live_video_defaults_autoplay_and_loop(tmp_path: Path) -> None:
-    """Mode live_video harus aktif auto-play dan loop secara default serta memajukan frame."""
+    """VideoSource(path, live=True) harus otomatis play dan loop aktif saat open()."""
     video_path = tmp_path / "live_klip.mp4"
     _write_synthetic_mp4(video_path, frame_count=6, width=960, height=540, fps=30.0)
 
-    with VideoSource(video_path, live_mode=True) as live_video:
-        info = live_video.get_info()
+    live_video = VideoSource(video_path, live=True)
+    assert live_video.source_type == "live_video"
+    live_video.open()
+    try:
+        info = live_video.info()
         assert info.source_type == "live_video"
-        assert live_video.is_playing() is True
+        assert live_video.is_playing is True
         assert live_video.loop is True
 
         time.sleep(0.25)
-        frame = live_video.get_latest_frame()
+        frame = live_video.read_latest()
+        assert frame is not None
         assert max(frame.shape[:2]) == VIDEO_MAX_PREVIEW_EDGE
         assert frame.shape[:2] == (405, 720)
+    finally:
+        live_video.close()
 
 
 def test_source_video_rejects_invalid_or_corrupt_file(tmp_path: Path) -> None:
-    """VideoSource melempar MediaError pada file hilang, format salah, atau file korup."""
+    """VideoSource melempar MediaError saat open() untuk file hilang, format salah, atau file korup."""
     with pytest.raises(MediaError, match="tidak ditemukan"):
-        VideoSource(tmp_path / "hilang.mp4")
+        VideoSource(tmp_path / "hilang.mp4").open()
 
     bad_ext = tmp_path / "data.csv"
     bad_ext.write_text("a,b,c", encoding="utf-8")
     with pytest.raises(MediaError, match="tidak didukung"):
-        VideoSource(bad_ext)
+        VideoSource(bad_ext).open()
 
     corrupt_vid = tmp_path / "rusak.mp4"
     corrupt_vid.write_bytes(b"invalid-mp4-bytes")
     with pytest.raises(MediaError):
-        VideoSource(corrupt_vid)
+        VideoSource(corrupt_vid).open()
 
 
 def test_source_camera_fallback_freeze_resume_and_release() -> None:
-    """CameraSource menguji fallback CAP_DSHOW, freeze/resume, dan pelepasan resource."""
+    """CameraSource menguji open(), read_latest(), info(), is_frozen, fallback CAP_DSHOW, dan release."""
     frame_a = np.full((900, 1200, 3), 30, dtype=np.uint8)
     frame_b = np.full((900, 1200, 3), 210, dtype=np.uint8)
     calls: list[tuple[int, int | None]] = []
@@ -249,36 +279,48 @@ def test_source_camera_fallback_freeze_resume_and_release() -> None:
         created_caps.append(cap)
         return cap
 
-    with CameraSource(device_index=0, capture_factory=mock_factory) as cam:
-        info = cam.get_info()
+    cam = CameraSource(device_index=0, capture_factory=mock_factory)
+    assert cam.source_type == "live_camera"
+    assert cam.read_latest() is None
+    assert cam.is_frozen is False
+
+    cam.open()
+    try:
+        info = cam.info()
         assert info.source_type == "live_camera"
         assert (info.width, info.height) == (1200, 900)
-        assert max(cam.get_latest_frame().shape[:2]) == CAMERA_MAX_PREVIEW_EDGE
+        latest = cam.read_latest()
+        assert latest is not None
+        assert max(latest.shape[:2]) == CAMERA_MAX_PREVIEW_EDGE
 
         time.sleep(0.05)
         cam.freeze()
-        assert cam.is_frozen() is True
-        frozen_sample = cam.get_latest_frame()
+        assert cam.is_frozen is True
+        frozen_sample = cam.read_latest()
+        assert frozen_sample is not None
         time.sleep(0.03)
-        assert np.array_equal(cam.get_latest_frame(), frozen_sample)
+        assert np.array_equal(cam.read_latest(), frozen_sample)
 
         assert cam.toggle_freeze() is False
-        assert cam.is_frozen() is False
+        assert cam.is_frozen is False
+    finally:
+        cam.close()
 
+    assert cam.read_latest() is None
     assert calls[0][0] == 0
     assert all(cap.released for cap in created_caps)
 
 
 def test_source_camera_errors_on_invalid_index_or_unavailable_device() -> None:
-    """CameraSource melempar MediaError saat indeks negatif, kamera mati, atau frame kosong."""
+    """CameraSource melempar MediaError saat open() dengan indeks negatif, kamera mati, atau frame kosong."""
     with pytest.raises(MediaError, match="tidak valid"):
-        CameraSource(device_index=-1)
+        CameraSource(device_index=-1).open()
 
     def closed_factory(index: int, backend: int | None = None) -> _MockCapture:
         return _MockCapture(opened=False)
 
     with pytest.raises(MediaError, match="tidak ditemukan|dipakai"):
-        CameraSource(device_index=2, capture_factory=closed_factory)
+        CameraSource(device_index=2, capture_factory=closed_factory).open()
 
     empty_cap = _MockCapture(opened=True, frames=[])
 
@@ -286,7 +328,7 @@ def test_source_camera_errors_on_invalid_index_or_unavailable_device() -> None:
         return empty_cap
 
     with pytest.raises(MediaError, match="gagal mengambil frame"):
-        CameraSource(device_index=0, capture_factory=empty_frame_factory)
+        CameraSource(device_index=0, capture_factory=empty_frame_factory).open()
     assert empty_cap.released is True
 
 
@@ -299,28 +341,31 @@ def test_source_controller_switches_all_4_modes_cleanly(tmp_path: Path) -> None:
 
     cam_cap = _MockCapture(opened=True, frames=[np.full((480, 640, 3), 90, dtype=np.uint8)])
     controller = MediaController()
+    assert controller.read_latest() is None
 
     try:
         p = controller.open_photo(photo_path)
-        assert controller.get_info().source_type == "photo"
+        assert controller.info().source_type == "photo"
+        assert controller.read_latest() is not None
 
         v = controller.open_video(video_path)
         assert not p.is_open()
-        assert controller.get_info().source_type == "video_file"
+        assert controller.info().source_type == "video_file"
 
         c = controller.open_camera(0, capture_factory=lambda idx, backend=None: cam_cap)
         assert not v.is_open()
-        assert controller.get_info().source_type == "live_camera"
+        assert controller.info().source_type == "live_camera"
 
         lv = controller.open_live_video(video_path)
         assert not c.is_open()
         assert cam_cap.released is True
-        assert controller.get_info().source_type == "live_video"
-        assert lv.is_playing() is True
+        assert controller.info().source_type == "live_video"
+        assert lv.is_playing is True
     finally:
         controller.close()
 
     assert controller.active_source is None
+    assert controller.read_latest() is None
     assert not lv.is_open()
 
 
@@ -391,7 +436,6 @@ def test_export_video_full_res_progress_and_readable_output(tmp_path: Path) -> N
         assert first_exported is not None
         assert (out_w, out_h) == (1024, 768)
         assert exported_count == len(source_frames)
-        # Pixel pertama harus mendekati negatif dari frame sumber pertama (kompresi mp4v lossy)
         expected_first = (255 - source_frames[0]).astype(np.int16)
         diff = np.abs(first_exported.astype(np.int16) - expected_first)
         assert float(diff.mean()) < 12.0
