@@ -7,6 +7,12 @@ from src.engine.base import (
     ProcessResult,
     ensure_uint8_bgr,
 )
+from src.engine.enhancement import (
+    BrightnessContrastProcessor,
+    GammaProcessor,
+    HistEqualizationProcessor,
+    NegativeProcessor,
+)
 from src.engine.pipeline import (
     METHOD_REGISTRY,
     PipelineEngine,
@@ -16,7 +22,11 @@ from src.engine.pipeline import (
 
 __all__ = [
     "BaseProcessor",
+    "BrightnessContrastProcessor",
+    "GammaProcessor",
+    "HistEqualizationProcessor",
     "METHOD_REGISTRY",
+    "NegativeProcessor",
     "ParamSpec",
     "PipelineEngine",
     "PipelineStep",
