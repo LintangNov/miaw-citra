@@ -48,12 +48,12 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 ## Batch 1C: Anggota 3 (`media-io`)
 
-- [ ] **T-3.1: Implementasi pembacaan 4 sumber input (`PhotoSource`, `VideoSource`, `CameraSource`)**
+- [x] **T-3.1: Implementasi pembacaan 4 sumber input (`PhotoSource`, `VideoSource`, `CameraSource`)**
   - Acceptance: Mendukung Foto (`np.fromfile` + `imdecode`), Video Upload (Play/Pause/Seek/Loop), Live Kamera (`CAP_DSHOW` + Freeze/Resume + release aman), dan Live Video (auto-play loop dengan pembacaan frame thread-safe dan batas `max_preview_edge`).
   - Verify: `pytest tests/test_media_io.py -k "source"` lolos, termasuk uji path berspasi dan uji `MediaError` saat file/kamera tidak valid.
   - Files: `src/io/sources.py`, `tests/test_media_io.py`.
 
-- [ ] **T-3.2: Implementasi `exporter.py` (Simpan Foto dan Export Video beresolusi asli)**
+- [x] **T-3.2: Implementasi `exporter.py` (Simpan Foto dan Export Video beresolusi asli)**
   - Acceptance: Simpan foto (`.png`/`.jpg`) dan render video penuh dengan progress callback serta dukungan pembatalan lewat `threading.Event`.
   - Verify: `pytest tests/test_media_io.py -k "export"` lolos dan menghasilkan file yang bisa dibaca kembali oleh OpenCV.
   - Files: `src/io/exporter.py`, `tests/test_media_io.py`.

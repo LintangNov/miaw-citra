@@ -1,0 +1,425 @@
+"""Unit dan integration test untuk modul media-io (src/io/)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+import threading
+import time
+from typing import Any
+
+import cv2
+import numpy as np
+import pytest
+
+from src.io import (
+    CAMERA_MAX_PREVIEW_EDGE,
+    PHOTO_MAX_PREVIEW_EDGE,
+    VIDEO_MAX_PREVIEW_EDGE,
+    CameraSource,
+    MediaController,
+    MediaError,
+    PhotoSource,
+    VideoSource,
+    export_image,
+    export_video,
+)
+
+
+def _write_synthetic_png(path: Path, width: int = 1280, height: int = 720) -> np.ndarray:
+    """Membuat file foto sintetis menggunakan cv2.imencode agar aman path spasi/Unicode."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    x = np.linspace(0, 255, width, dtype=np.uint8)
+    y = np.linspace(0, 255, height, dtype=np.uint8)
+    b = np.tile(x, (height, 1))
+    g = np.tile(y[:, np.newaxis], (1, width))
+    r = np.full((height, width), 110, dtype=np.uint8)
+    frame = np.stack([b, g, r], axis=-1)
+    ok, encoded = cv2.imencode(path.suffix, frame)
+    assert ok
+    path.write_bytes(encoded.tobytes())
+    return frame
+
+
+def _write_synthetic_mp4(
+    path: Path,
+    frame_count: int = 8,
+    width: int = 800,
+    height: int = 600,
+    fps: float = 20.0,
+) -> list[np.ndarray]:
+    """Membuat video .mp4 sintetis dengan warna berbeda tiap frame."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(str(path), fourcc, fps, (width, height))
+    assert writer.isOpened()
+    frames: list[np.ndarray] = []
+    try:
+        for idx in range(frame_count):
+            val = min(255, 20 + idx * 28)
+            frame = np.zeros((height, width, 3), dtype=np.uint8)
+            frame[:, :, 0] = val
+            frame[:, :, 1] = (255 - val)
+            frame[:, :, 2] = 64
+            writer.write(frame)
+            frames.append(frame)
+    finally:
+        writer.release()
+    return frames
+
+
+class _MockCapture:
+    """Tiruan cv2.VideoCapture untuk menguji CameraSource secara deterministik."""
+
+    def __init__(
+        self,
+        *,
+        opened: bool = True,
+        frames: list[np.ndarray] | None = None,
+        fps: float = 30.0,
+    ) -> None:
+        self._opened = opened
+        self._frames = frames if frames is not None else []
+        self._fps = fps
+        self._cursor = 0
+        self.released = False
+
+    def isOpened(self) -> bool:
+        return self._opened and not self.released
+
+    def read(self) -> tuple[bool, np.ndarray | None]:
+        if not self.isOpened() or not self._frames:
+            return False, None
+        frame = self._frames[self._cursor % len(self._frames)]
+        self._cursor += 1
+        return True, frame.copy()
+
+    def get(self, prop_id: int) -> float:
+        if prop_id == cv2.CAP_PROP_FPS:
+            return self._fps
+        return 0.0
+
+    def release(self) -> None:
+        self.released = True
+        self._opened = False
+
+
+def test_source_module_boundary_no_ui_imports() -> None:
+    """Modul src.io tidak boleh mengimpor tkinter atau customtkinter."""
+    assert "customtkinter" not in sys.modules
+    assert "tkinter" not in sys.modules
+
+
+def test_source_photo_loads_unicode_and_spaced_path_with_preview_scaling(
+    tmp_path: Path,
+) -> None:
+    """PhotoSource harus membaca path berspasi/Unicode dan menjaga resolusi asli."""
+    photo_path = tmp_path / "KULIAH Semester 5" / "citra uji_é.png"
+    original = _write_synthetic_png(photo_path, width=1600, height=1000)
+
+    with PhotoSource(photo_path) as source:
+        info = source.get_info()
+        preview = source.get_latest_frame()
+        full = source.get_full_frame()
+
+        assert info.source_type == "photo"
+        assert info.label == photo_path.name
+        assert (info.width, info.height) == (1600, 1000)
+        assert info.total_frames == 1
+        assert info.current_frame == 0
+
+        assert full.shape == original.shape
+        assert np.array_equal(full, original)
+        assert max(preview.shape[:2]) == PHOTO_MAX_PREVIEW_EDGE
+        assert preview.shape == (600, 960, 3)
+        assert preview.dtype == np.uint8
+
+    with pytest.raises(MediaError):
+        source.get_latest_frame()
+
+
+def test_source_photo_rejects_missing_unsupported_and_corrupt_files(
+    tmp_path: Path,
+) -> None:
+    """PhotoSource melempar MediaError jelas untuk file hilang, ekstensi salah, atau korup."""
+    with pytest.raises(MediaError, match="tidak ditemukan"):
+        PhotoSource(tmp_path / "tidak_ada.png")
+
+    wrong_ext = tmp_path / "catatan.txt"
+    wrong_ext.write_text("bukan gambar", encoding="utf-8")
+    with pytest.raises(MediaError, match="tidak didukung"):
+        PhotoSource(wrong_ext)
+
+    corrupt_img = tmp_path / "rusak.jpg"
+    corrupt_img.write_bytes(b"not-a-valid-jpeg-payload")
+    with pytest.raises(MediaError, match="korup|gagal didekode"):
+        PhotoSource(corrupt_img)
+
+
+def test_source_video_file_controls_seek_play_pause_loop_and_cleanup(
+    tmp_path: Path,
+) -> None:
+    """VideoSource mendukung metadata, seek, play/pause, loop, dan cleanup thread."""
+    video_path = tmp_path / "Folder Spasi" / "klip_uji.mp4"
+    _write_synthetic_mp4(video_path, frame_count=8, width=1280, height=720, fps=24.0)
+
+    baseline_threads = threading.active_count()
+    with VideoSource(video_path) as video:
+        info = video.get_info()
+        assert info.source_type == "video_file"
+        assert info.width == 1280
+        assert info.height == 720
+        assert info.total_frames == 8
+        assert not video.is_playing()
+        assert not video.loop
+
+        preview = video.get_latest_frame()
+        full = video.get_full_frame()
+        assert max(preview.shape[:2]) <= VIDEO_MAX_PREVIEW_EDGE
+        assert preview.shape[:2] == (405, 720)
+        assert full.shape[:2] == (720, 1280)
+
+        seeked = video.seek(5)
+        assert seeked.shape[:2] == (405, 720)
+        assert video.get_info().current_frame == 5
+
+        seeked_clamped = video.seek(999)
+        assert seeked_clamped.shape[:2] == (405, 720)
+        assert video.get_info().current_frame == 7
+
+        video.set_loop(True)
+        assert video.loop is True
+
+        assert video.toggle_play() is True
+        assert video.is_playing() is True
+        time.sleep(0.15)
+        assert video.toggle_play() is False
+        assert video.is_playing() is False
+
+    assert not video.is_open()
+    assert threading.active_count() <= baseline_threads + 1
+
+
+def test_source_live_video_defaults_autoplay_and_loop(tmp_path: Path) -> None:
+    """Mode live_video harus aktif auto-play dan loop secara default serta memajukan frame."""
+    video_path = tmp_path / "live_klip.mp4"
+    _write_synthetic_mp4(video_path, frame_count=6, width=960, height=540, fps=30.0)
+
+    with VideoSource(video_path, live_mode=True) as live_video:
+        info = live_video.get_info()
+        assert info.source_type == "live_video"
+        assert live_video.is_playing() is True
+        assert live_video.loop is True
+
+        time.sleep(0.25)
+        frame = live_video.get_latest_frame()
+        assert max(frame.shape[:2]) == VIDEO_MAX_PREVIEW_EDGE
+        assert frame.shape[:2] == (405, 720)
+
+
+def test_source_video_rejects_invalid_or_corrupt_file(tmp_path: Path) -> None:
+    """VideoSource melempar MediaError pada file hilang, format salah, atau file korup."""
+    with pytest.raises(MediaError, match="tidak ditemukan"):
+        VideoSource(tmp_path / "hilang.mp4")
+
+    bad_ext = tmp_path / "data.csv"
+    bad_ext.write_text("a,b,c", encoding="utf-8")
+    with pytest.raises(MediaError, match="tidak didukung"):
+        VideoSource(bad_ext)
+
+    corrupt_vid = tmp_path / "rusak.mp4"
+    corrupt_vid.write_bytes(b"invalid-mp4-bytes")
+    with pytest.raises(MediaError):
+        VideoSource(corrupt_vid)
+
+
+def test_source_camera_fallback_freeze_resume_and_release() -> None:
+    """CameraSource menguji fallback CAP_DSHOW, freeze/resume, dan pelepasan resource."""
+    frame_a = np.full((900, 1200, 3), 30, dtype=np.uint8)
+    frame_b = np.full((900, 1200, 3), 210, dtype=np.uint8)
+    calls: list[tuple[int, int | None]] = []
+    created_caps: list[_MockCapture] = []
+
+    def mock_factory(index: int, backend: int | None = None) -> _MockCapture:
+        calls.append((index, backend))
+        if backend == cv2.CAP_DSHOW:
+            cap = _MockCapture(opened=False)
+        else:
+            cap = _MockCapture(opened=True, frames=[frame_a, frame_b, frame_b])
+        created_caps.append(cap)
+        return cap
+
+    with CameraSource(device_index=0, capture_factory=mock_factory) as cam:
+        info = cam.get_info()
+        assert info.source_type == "live_camera"
+        assert (info.width, info.height) == (1200, 900)
+        assert max(cam.get_latest_frame().shape[:2]) == CAMERA_MAX_PREVIEW_EDGE
+
+        time.sleep(0.05)
+        cam.freeze()
+        assert cam.is_frozen() is True
+        frozen_sample = cam.get_latest_frame()
+        time.sleep(0.03)
+        assert np.array_equal(cam.get_latest_frame(), frozen_sample)
+
+        assert cam.toggle_freeze() is False
+        assert cam.is_frozen() is False
+
+    assert calls[0][0] == 0
+    assert all(cap.released for cap in created_caps)
+
+
+def test_source_camera_errors_on_invalid_index_or_unavailable_device() -> None:
+    """CameraSource melempar MediaError saat indeks negatif, kamera mati, atau frame kosong."""
+    with pytest.raises(MediaError, match="tidak valid"):
+        CameraSource(device_index=-1)
+
+    def closed_factory(index: int, backend: int | None = None) -> _MockCapture:
+        return _MockCapture(opened=False)
+
+    with pytest.raises(MediaError, match="tidak ditemukan|dipakai"):
+        CameraSource(device_index=2, capture_factory=closed_factory)
+
+    empty_cap = _MockCapture(opened=True, frames=[])
+
+    def empty_frame_factory(index: int, backend: int | None = None) -> _MockCapture:
+        return empty_cap
+
+    with pytest.raises(MediaError, match="gagal mengambil frame"):
+        CameraSource(device_index=0, capture_factory=empty_frame_factory)
+    assert empty_cap.released is True
+
+
+def test_source_controller_switches_all_4_modes_cleanly(tmp_path: Path) -> None:
+    """MediaController menutup sumber lama setiap berpindah di antara 4 mode input."""
+    photo_path = tmp_path / "foto.png"
+    video_path = tmp_path / "video.mp4"
+    _write_synthetic_png(photo_path, width=640, height=480)
+    _write_synthetic_mp4(video_path, frame_count=4, width=640, height=480)
+
+    cam_cap = _MockCapture(opened=True, frames=[np.full((480, 640, 3), 90, dtype=np.uint8)])
+    controller = MediaController()
+
+    try:
+        p = controller.open_photo(photo_path)
+        assert controller.get_info().source_type == "photo"
+
+        v = controller.open_video(video_path)
+        assert not p.is_open()
+        assert controller.get_info().source_type == "video_file"
+
+        c = controller.open_camera(0, capture_factory=lambda idx, backend=None: cam_cap)
+        assert not v.is_open()
+        assert controller.get_info().source_type == "live_camera"
+
+        lv = controller.open_live_video(video_path)
+        assert not c.is_open()
+        assert cam_cap.released is True
+        assert controller.get_info().source_type == "live_video"
+        assert lv.is_playing() is True
+    finally:
+        controller.close()
+
+    assert controller.active_source is None
+    assert not lv.is_open()
+
+
+def test_export_image_full_resolution_with_spaced_and_unicode_path(
+    tmp_path: Path,
+) -> None:
+    """export_image menyimpan resolusi penuh pada path berspasi/Unicode dan terbaca lagi."""
+    frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+    frame[:, :, 0] = 45
+    frame[:, :, 1] = 150
+    frame[:, :, 2] = 225
+
+    png_out = tmp_path / "Hasil Ekspor" / "keluaran_é.png"
+    jpg_out = tmp_path / "Hasil Ekspor" / "keluaran_é.jpg"
+
+    export_image(png_out, frame)
+    export_image(jpg_out, frame)
+
+    assert png_out.is_file()
+    assert jpg_out.is_file()
+
+    loaded_png = cv2.imdecode(np.fromfile(str(png_out), dtype=np.uint8), cv2.IMREAD_COLOR)
+    assert loaded_png is not None
+    assert loaded_png.shape == (1080, 1920, 3)
+    assert np.array_equal(loaded_png, frame)
+
+    with pytest.raises(MediaError, match="tidak didukung"):
+        export_image(tmp_path / "hasil.gif", frame)
+
+    with pytest.raises(MediaError):
+        export_image(tmp_path / "kosong.png", np.array([], dtype=np.uint8))
+
+
+def test_export_video_full_res_progress_and_readable_output(tmp_path: Path) -> None:
+    """export_video memproses seluruh frame beresolusi penuh dan melaporkan progress."""
+    in_path = tmp_path / "Folder Video" / "input_full.mp4"
+    out_path = tmp_path / "Folder Output" / "output_negatif.mp4"
+    source_frames = _write_synthetic_mp4(in_path, frame_count=6, width=1024, height=768, fps=25.0)
+
+    seen_shapes: list[tuple[int, ...]] = []
+    progress_log: list[tuple[int, int]] = []
+
+    def invert_fn(frame: np.ndarray) -> np.ndarray:
+        seen_shapes.append(frame.shape)
+        return (255 - frame).astype(np.uint8)
+
+    completed = export_video(
+        in_path,
+        out_path,
+        invert_fn,
+        on_progress=lambda done, total: progress_log.append((done, total)),
+    )
+
+    assert completed is True
+    assert out_path.is_file()
+    assert len(seen_shapes) == len(source_frames)
+    assert all(shape == (768, 1024, 3) for shape in seen_shapes)
+    assert progress_log[-1] == (6, 6)
+
+    cap = cv2.VideoCapture(str(out_path))
+    try:
+        assert cap.isOpened()
+        exported_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        out_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        out_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        ret, first_exported = cap.read()
+        assert ret is True
+        assert first_exported is not None
+        assert (out_w, out_h) == (1024, 768)
+        assert exported_count == len(source_frames)
+        # Pixel pertama harus mendekati negatif dari frame sumber pertama (kompresi mp4v lossy)
+        expected_first = (255 - source_frames[0]).astype(np.int16)
+        diff = np.abs(first_exported.astype(np.int16) - expected_first)
+        assert float(diff.mean()) < 12.0
+    finally:
+        cap.release()
+
+
+def test_export_video_supports_cancellation_and_handles_missing_input(
+    tmp_path: Path,
+) -> None:
+    """export_video berhenti lebih awal saat cancel_event diset dan menolak input hilang."""
+    in_path = tmp_path / "sumber_cancel.mp4"
+    out_path = tmp_path / "batal.mp4"
+    _write_synthetic_mp4(in_path, frame_count=10, width=640, height=480, fps=24.0)
+
+    cancel_event = threading.Event()
+    calls = 0
+
+    def cancel_after_two(frame: np.ndarray) -> np.ndarray:
+        nonlocal calls
+        calls += 1
+        if calls >= 2:
+            cancel_event.set()
+        return frame
+
+    completed = export_video(in_path, out_path, cancel_after_two, cancel_event=cancel_event)
+    assert completed is False
+    assert calls == 2
+
+    with pytest.raises(MediaError, match="tidak ditemukan"):
+        export_video(tmp_path / "tidak_ada.mp4", out_path, lambda f: f)
