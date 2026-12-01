@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from numbers import Integral
@@ -27,6 +28,10 @@ HISTOGRAM_PALETTE: dict[ThemeName, dict[str, str]] = {
 }
 
 _INTENSITIES = np.arange(256, dtype=np.float64)
+# Konstruktor belum menjalankan thread; worker dibuat saat submit pertama dan
+# ditutup oleh shutdown interpreter. Pool yang sama melayani semua pemanggil.
+_HISTOGRAM_WORKERS = ThreadPoolExecutor(max_workers=3, thread_name_prefix="histogram")
+_PARALLEL_MIN_PIXELS = 65_536
 
 
 @dataclass(frozen=True)
@@ -86,25 +91,38 @@ def compute_histogram(
     # overhead pembagian baris antar worker OpenCV pada preview kecil.
     # reshape memakai view jika contiguous; seluruh piksel tetap dihitung.
     frame = frame.reshape(1, -1) if frame.ndim == 2 else frame.reshape(1, -1, 3)
-    gray = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    luma = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel()
+    pixel_count = frame.shape[1]
     if frame.ndim == 2:
+        luma = _channel_histogram(frame, 0)
         blue, green, red = luma.copy(), luma.copy(), luma.copy()
+    elif pixel_count >= _PARALLEL_MIN_PIXELS:
+        # Channel warna berjalan di worker, sementara pemanggil menghitung luma.
+        color_jobs = [_HISTOGRAM_WORKERS.submit(_channel_histogram, frame, channel)
+                      for channel in range(3)]
+        luma = _luma_histogram(frame)
+        blue, green, red = (job.result() for job in color_jobs)
     else:
-        blue, green, red = (
-            cv2.calcHist([frame], [channel], None, [256], [0, 256]).ravel()
-            for channel in range(3)
-        )
+        luma = _luma_histogram(frame)
+        blue, green, red = (_channel_histogram(frame, channel) for channel in range(3))
     # Statistik dari count menghindari pemindaian citra tambahan.
-    mean = float(np.dot(luma, _INTENSITIES) / gray.size)
-    variance = float(np.dot(luma, (_INTENSITIES - mean) ** 2) / gray.size)
+    mean = float(np.dot(luma, _INTENSITIES) / pixel_count)
+    variance = float(np.dot(luma, (_INTENSITIES - mean) ** 2) / pixel_count)
     occupied = np.flatnonzero(luma)
     stats = HistogramStats(
         mean=mean, std=float(np.sqrt(variance)),
-        min_val=int(occupied[0]), max_val=int(occupied[-1]), pixel_count=gray.size,
+        min_val=int(occupied[0]), max_val=int(occupied[-1]), pixel_count=pixel_count,
         otsu_threshold=None if otsu_threshold is None else int(otsu_threshold),
     )
     return HistogramData(luma, red, green, blue, stats)
+
+
+def _channel_histogram(frame: np.ndarray, channel: int) -> np.ndarray:
+    return cv2.calcHist([frame], [channel], None, [256], [0, 256]).ravel()
+
+
+def _luma_histogram(frame: np.ndarray) -> np.ndarray:
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    return _channel_histogram(gray, 0)
 
 
 def _rgb(hex_color: str) -> tuple[int, int, int]:
@@ -156,6 +174,31 @@ def _fit(canvas: np.ndarray, width: int, height: int) -> np.ndarray:
     return cv2.resize(canvas, (int(width), int(height)), interpolation=cv2.INTER_AREA)
 
 
+@lru_cache(maxsize=16)
+def _plot_x(left: int, right: int) -> np.ndarray:
+    """Koordinat 256 bin hanya bergantung pada lebar bidang plot."""
+    positions = np.rint(np.linspace(left, right, 256)).astype(np.int32)
+    positions.flags.writeable = False
+    return positions
+
+
+@lru_cache(maxsize=32)
+def _marker_geometry(
+    bounds: tuple[int, int, int, int], threshold: int,
+) -> tuple[list[np.ndarray], str, tuple[int, int]]:
+    """Siapkan garis putus-putus dan posisi label tanpa menyimpan data citra."""
+    left, top, right, bottom = bounds
+    marker_x = round(left + threshold / 255 * (right - left))
+    segments = [np.array([(marker_x, y), (marker_x, min(y + 4, bottom))], dtype=np.int32)
+                for y in range(top, bottom + 1, 8)]
+    for segment in segments:
+        segment.flags.writeable = False
+    label = f"T={threshold}"
+    (text_width, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)
+    label_x = min(max(left, marker_x - text_width // 2), right - text_width)
+    return segments, label, (label_x, 16)
+
+
 def render_histogram_image(
     data: HistogramData, width: int, height: int,
     mode: HistogramMode = "grayscale", theme: ThemeName = "dark",
@@ -176,21 +219,17 @@ def render_histogram_image(
                 or np.any(bins < 0)):
             raise ValueError("Histogram harus berisi 256 count finite nonnegatif.")
     peak = max(1.0, *(float(bins.max()) for bins, _ in channels))
-    x = np.rint(np.linspace(left, right, 256)).astype(np.int32)
+    x = _plot_x(left, right)
+    points = np.empty((256, 1, 2), dtype=np.int32)
+    points[:, 0, 0] = x
     for bins, color in channels:
-        y = np.rint(bottom - bins / peak * (bottom - top)).astype(np.int32)
-        points = np.column_stack((x, y)).reshape(-1, 1, 2)
+        points[:, 0, 1] = np.rint(bottom - bins / peak * (bottom - top))
         cv2.polylines(canvas, [points], False, colors[color], 1, cv2.LINE_AA)
     threshold = data.stats.otsu_threshold
     if threshold is not None:
-        marker_x = round(left + threshold / 255 * (right - left))
-        for y in range(top, bottom + 1, 8):
-            cv2.line(canvas, (marker_x, y), (marker_x, min(y + 4, bottom)),
-                     colors["signal"], 1)
-        label = f"T={threshold}"
-        (text_width, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.4, 1)
-        label_x = min(max(left, marker_x - text_width // 2), right - text_width)
-        cv2.putText(canvas, label, (label_x, 16), cv2.FONT_HERSHEY_SIMPLEX,
+        segments, label, label_position = _marker_geometry((left, top, right, bottom), threshold)
+        cv2.polylines(canvas, segments, False, colors["signal"], 1)
+        cv2.putText(canvas, label, label_position, cv2.FONT_HERSHEY_SIMPLEX,
                     0.4, colors["signal"], 1, cv2.LINE_AA)
     return _fit(canvas, width, height)
 
