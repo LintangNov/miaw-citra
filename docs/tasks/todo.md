@@ -20,7 +20,7 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 
 ## Batch 1A: Anggota 1 (`image-engine` Bagian 1 + `PipelineEngine`)
 
-- [ ] **T-1.1: Implementasi 4 metode Image Enhancement**
+- [x] **T-1.1: Implementasi 4 metode Image Enhancement**
   - Acceptance: `brightness_contrast` (linear + contrast stretch), `negative`, `gamma` (berbasis LUT), dan `hist_equalization` (standard YCrCb + CLAHE) memenuhi kontrak `BaseProcessor`.
   - Verify: `pytest tests/test_enhancement.py -v` lolos seluruh kasus.
   - Files: `src/engine/enhancement.py`, `tests/test_enhancement.py`.
