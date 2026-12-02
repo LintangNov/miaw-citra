@@ -341,7 +341,7 @@ class CanvasArea(ctk.CTkFrame):
         self._time.grid(row=0, column=2, padx=theme.GAP)
         loop_style = theme.secondary_button()
         loop_style.update(width=88)
-        self._loop_button = ctk.CTkButton(self._transport, text="Ulangi", command=lambda: self._on_loop(not self._loop),
+        self._loop_button = ctk.CTkButton(self._transport, text="Loop", command=lambda: self._on_loop(not self._loop),
                                           **loop_style)
         self._loop_button.grid(row=0, column=3)
         theme.make_focusable(self._loop_button)

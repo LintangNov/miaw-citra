@@ -61,7 +61,7 @@ Contrast ratios computed with the WCAG 2.x relative luminance formula (AA: 4.5:1
 | Restoration    | |  atau seret   |  |               |    |  = 2 Negative on  |
 | [Noise  ][Sharp]| +---------------+  +---------------+    |                   |
 | Segmentation   |  [Putar] ------o------ 00:12 / 00:45    | Gamma Transform   |
-| [Tepi  ][Ambang| +-------------------------------------+ | Gamma [1.20] --o  |
+| [Edge  ][Thres.| +-------------------------------------+ | Gamma [1.20] --o  |
 |                | | Histogram   ( Grayscale | RGB )     | | [Reset]           |
 +----------------+-----------------------------------------+-------------------+
 | Foto  |  900 x 600  |  3.2 ms  |  30 FPS  |  Otsu T 111                       |

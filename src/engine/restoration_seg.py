@@ -149,7 +149,7 @@ class EdgeDetectionProcessor:
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         if p["operator"] == "canny":
             if p["low_thresh"] > p["high_thresh"]:
-                raise ValueError("Ambang bawah Canny harus <= ambang atas.")
+                raise ValueError("Low threshold Canny harus <= high threshold.")
             edges = cv2.Canny(gray, p["low_thresh"], p["high_thresh"])
         else:
             if p["operator"] == "sobel":

@@ -181,7 +181,7 @@ def test_edges_on_constant_and_vertical_boundary(operator):
 
 
 def test_canny_threshold_order(constant_bgr_frame):
-    with pytest.raises(ValueError, match="Ambang bawah"):
+    with pytest.raises(ValueError, match="Low threshold"):
         EdgeDetectionProcessor().apply(constant_bgr_frame, {"low_thresh": 200, "high_thresh": 50})
 
 
