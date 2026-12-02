@@ -298,8 +298,13 @@ class MiawCitraApp(ctk.CTk):
         elif kind in VIDEO_KINDS:
             new_source, message = sources.VideoSource(path, live=False), "Memuat video..."
         else:
-            index = self.top_bar.camera_index
-            msg = f"Membuka kamera {index} untuk rekam otomatis..." if kind == "live_camera_record" else f"Membuka kamera {index}..."
+            if not self.top_bar.has_camera and not self.top_bar.camera_loading:
+                self._reset_to_empty()
+                self._show_error("Windows tidak menemukan kamera. Colokkan kamera lalu cari ulang.",
+                                 [("Cari ulang", self.top_bar.refresh_cameras), ("Tutup", self._hide_banner)])
+                return
+            index, name = self.top_bar.camera_index, self.top_bar.camera_name
+            msg = f"Membuka {name} untuk rekam otomatis..." if kind == "live_camera_record" else f"Membuka {name}..."
             new_source, message = sources.CameraSource(index, source_type=kind), msg
 
         old_source, self._source = self._source, None

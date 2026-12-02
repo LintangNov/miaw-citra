@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from src.ui import theme
+from src.ui.camera_devices import camera_labels, load_camera_names_async
 from src.ui.icons import icon
 from src.ui.widgets import SegmentedPill, rounded_rect, scaling_of
 
@@ -28,7 +29,7 @@ SOURCES: list[tuple[str, str, str]] = [
 DROP_TEXT: dict[str, tuple[str, str, str]] = {
     "photo": ("Tambahkan foto", "Pilih foto", "atau seret file foto ke sini"),
     "video_file": ("Tambahkan video", "Pilih video", "atau seret file video ke sini"),
-    "live_camera": ("Kamera belum menyala", "Nyalakan kamera", "Pilih nomor kamera di bilah atas bila ada lebih dari satu"),
+    "live_camera": ("Kamera belum menyala", "Nyalakan kamera", "Pilih kamera di bilah atas bila ada lebih dari satu"),
     "live_camera_record": (
         "Rekam kamera otomatis",
         "Mulai rekam",
@@ -186,13 +187,18 @@ class TopBar(ctk.CTkFrame):
 
         self.sources = SegmentedPill(
             self, SOURCES, command=lambda kind: on_select_input(kind),  # type: ignore[arg-type]
-            value="photo", fill=False, equal_width=True, segment_padding=20, height=36,
+            value="photo", fill=False, equal_width=False, segment_padding=18, height=36,
         )
         self.sources.grid(row=0, column=0, padx=(theme.PAD, theme.GAP))
 
+        # Nama perangkat asli dari Windows (seperti pemilih kamera di aplikasi video call).
+        self._on_camera_change = on_camera_change
+        self._camera_labels: list[str] = []
+        self._camera_result: list[list[str] | None] = []
+        self._camera_loading = False
         self.camera_menu = ctk.CTkOptionMenu(
-            self, values=[f"Kamera {i}" for i in range(4)], width=110,
-            command=lambda _v: on_camera_change(), **theme.option_menu(),
+            self, values=["Mencari kamera..."], width=210, dynamic_resizing=False,
+            command=self._camera_selected, **theme.option_menu(),
         )
         theme.make_focusable(self.camera_menu, activate=self.camera_menu._open_dropdown_menu)
 
@@ -206,11 +212,58 @@ class TopBar(ctk.CTkFrame):
 
     @property
     def camera_index(self) -> int:
-        return int(self.camera_menu.get().split()[-1])
+        """Indeks OpenCV kamera terpilih (urutan sama dengan daftar nama DirectShow)."""
+        label = self.camera_menu.get()
+        return self._camera_labels.index(label) if label in self._camera_labels else 0
+
+    @property
+    def camera_name(self) -> str:
+        label = self.camera_menu.get()
+        return label if label in self._camera_labels else "kamera"
+
+    @property
+    def has_camera(self) -> bool:
+        return bool(self._camera_labels)
+
+    @property
+    def camera_loading(self) -> bool:
+        return self._camera_loading
+
+    def refresh_cameras(self) -> None:
+        """Muat ulang daftar kamera di thread latar (perangkat bisa dicolok atau dicabut)."""
+        if self._camera_loading:
+            return
+        self._camera_loading = True
+        if not self._camera_labels:
+            self.camera_menu.configure(values=["Mencari kamera..."], state="disabled")
+            self.camera_menu.set("Mencari kamera...")
+        load_camera_names_async(self._camera_result.append)
+        self.after(50, self._poll_cameras)
+
+    def _poll_cameras(self) -> None:
+        if not self._camera_result:
+            self.after(50, self._poll_cameras)
+            return
+        names = self._camera_result.pop()
+        self._camera_result.clear()
+        self._camera_loading = False
+        previous = self.camera_menu.get()
+        self._camera_labels = camera_labels(names)
+        if not self._camera_labels:
+            self.camera_menu.configure(values=["Tidak ada kamera"], state="disabled")
+            self.camera_menu.set("Tidak ada kamera")
+            return
+        self.camera_menu.configure(values=self._camera_labels, state="normal")
+        self.camera_menu.set(previous if previous in self._camera_labels else self._camera_labels[0])
+
+    def _camera_selected(self, _label: str) -> None:
+        self._on_camera_change()
 
     def set_active_input(self, kind: InputKind) -> None:
         self.sources.set(kind)
         if kind in ("live_camera", "live_camera_record"):
+            if not self.camera_menu.winfo_ismapped():
+                self.refresh_cameras()
             self.camera_menu.grid(row=0, column=1)
         else:
             self.camera_menu.grid_remove()
