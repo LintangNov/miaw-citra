@@ -15,14 +15,14 @@ import customtkinter as ctk
 from src.engine.base import BaseProcessor
 from src.engine.pipeline import PipelineEngine
 from src.ui import theme
-from src.ui.widgets import Animation, SegmentedPill, animate, build_param_rows, scaling_of
+from src.ui.widgets import Animation, ParamForm, SegmentedPill, animate, build_param_rows, scaling_of
 
 Mode = Literal["single", "pipeline"]
 GROUPS: list[tuple[str, set[str] | None]] = [
-    ("Perbaikan", {"enhancement"}),
-    ("Restorasi", {"restoration", "convolution"}),
-    ("Segmentasi", {"segmentation"}),
-    ("Lainnya", None),
+    ("Enhancement", {"enhancement"}),
+    ("Restoration", {"restoration", "convolution"}),
+    ("Segmentation", {"segmentation"}),
+    ("Other", None),
 ]
 NO_METHODS = "Belum ada metode terdaftar di image-engine."
 LAYER_HEIGHT = 40
@@ -58,7 +58,12 @@ class MethodCard(ctk.CTkFrame):
         for widget in (self, self._label):
             widget.bind("<Enter>", lambda _e: self._hover(True), add="+")
             widget.bind("<Leave>", lambda _e: self._hover(False), add="+")
+        self.bind("<Configure>", self._on_resize, add="+")
         theme.make_focusable(self, activate=on_click)
+
+    def _on_resize(self, event: Any) -> None:
+        wrap = max(60, round(event.width / scaling_of(self)) - 22)
+        self._label.configure(wraplength=wrap)
 
     def _hover(self, inside: bool) -> None:
         if not self._selected:
@@ -82,6 +87,7 @@ class MethodSidebar(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
         self._cards: dict[str, MethodCard] = {}
+        self._empty_label: ctk.CTkLabel | None = None
 
         ctk.CTkLabel(self, text="Metode", anchor="w", **theme.label("title")).grid(
             row=0, column=0, sticky="ew", padx=theme.PAD, pady=(theme.PAD, 0)
@@ -95,11 +101,11 @@ class MethodSidebar(ctk.CTkFrame):
         )
         area.grid(row=2, column=0, sticky="nsew", padx=(theme.PAD - 4, 0), pady=(0, theme.GAP))
         area.grid_columnconfigure((0, 1), weight=1, uniform="card")
+        self.bind("<Configure>", self._on_resize, add="+")
 
         if not registry:
-            ctk.CTkLabel(area, text=NO_METHODS, wraplength=210, justify="left", **theme.label("muted")).grid(
-                row=0, column=0, columnspan=2, sticky="w", padx=4
-            )
+            self._empty_label = ctk.CTkLabel(area, text=NO_METHODS, wraplength=210, justify="left", **theme.label("muted"))
+            self._empty_label.grid(row=0, column=0, columnspan=2, sticky="w", padx=4)
             return
 
         row, placed = 0, set()
@@ -121,6 +127,12 @@ class MethodSidebar(ctk.CTkFrame):
                 self._cards[method_id] = card
             row += (len(members) + 1) // 2
         self.set_mode("single")
+
+    def _on_resize(self, event: Any) -> None:
+        logical_w = round(event.width / scaling_of(self))
+        self._hint.configure(wraplength=max(140, logical_w - 2 * theme.PAD))
+        if self._empty_label is not None:
+            self._empty_label.configure(wraplength=max(140, logical_w - 2 * theme.PAD - 12))
 
     def set_mode(self, mode: Mode) -> None:
         self._hint.configure(
@@ -166,8 +178,13 @@ class LayerList(ctk.CTkFrame):
         steps = engine.steps
         super().__init__(master, fg_color="transparent", height=len(steps) * LAYER_HEIGHT)
         self._scale = scaling_of(self)
+        self._selected = selected
         self._order = [s.step_uid for s in steps]
         self._rows: dict[str, ctk.CTkFrame] = {}
+        self._grips: dict[str, GripHandle] = {}
+        self._numbers: dict[str, ctk.CTkLabel] = {}
+        self._names: dict[str, ctk.CTkLabel] = {}
+        self._vars: dict[str, ctk.BooleanVar] = {}
         self._y: dict[str, float] = {}
         self._anims: dict[str, Animation] = {}
         self._on_reorder = on_reorder
@@ -209,8 +226,50 @@ class LayerList(ctk.CTkFrame):
                 except (ValueError, TypeError, tk.TclError):
                     pass
             self._rows[step.step_uid] = row
+            self._grips[step.step_uid] = grip
+            self._numbers[step.step_uid] = number
+            self._names[step.step_uid] = name
+            self._vars[step.step_uid] = var
             self._y[step.step_uid] = index * LAYER_HEIGHT
             row.place(x=0, y=self._y[step.step_uid], relwidth=1.0)
+
+    def set_selected(self, selected: str | None) -> None:
+        """Perbarui gaya visual baris terpilih tanpa membangun ulang LayerList."""
+        previous = self._selected
+        self._selected = selected
+        for uid in (previous, selected):
+            if uid is None or uid not in self._rows:
+                continue
+            is_selected = uid == selected
+            bg = theme.BG_SELECTED if is_selected else theme.BG_SURFACE
+            self._rows[uid].configure(
+                fg_color=bg,
+                border_color=theme.ACTION_PRIMARY_BG if is_selected else theme.BORDER_DIVIDER,
+            )
+            self._grips[uid].configure(bg=bg)
+            self._names[uid].configure(font=theme.font_body_bold() if is_selected else theme.font_body())
+
+    def set_step_enabled(self, uid: str, enabled: bool) -> None:
+        """Perbarui warna teks dan switch baris layer tanpa membangun ulang panel."""
+        if uid in self._names:
+            self._names[uid].configure(text_color=theme.TEXT_PRIMARY if enabled else theme.TEXT_DISABLED)
+        if uid in self._vars and bool(self._vars[uid].get()) != bool(enabled):
+            self._vars[uid].set(bool(enabled))
+
+    def sync_order(self, steps: list[Any]) -> None:
+        """Sinkronkan nomor urut dan posisi Y baris setelah urutan diubah."""
+        for anim in self._anims.values():
+            anim.cancel()
+        self._anims.clear()
+        self._order = [s.step_uid for s in steps]
+        for index, step in enumerate(steps):
+            uid = step.step_uid
+            if uid in self._numbers:
+                self._numbers[uid].configure(text=str(index + 1))
+            if uid in self._rows:
+                y = float(index * LAYER_HEIGHT)
+                self._y[uid] = y
+                self._rows[uid].place_configure(y=y)
 
     # --- Drag ----------------------------------------------------------------------------
     def _press(self, uid: str, event: Any) -> None:
@@ -291,6 +350,11 @@ class Inspector(ctk.CTkFrame):
         )
         self._selected_step: str | None = None
         self.layer_list: LayerList | None = None
+        self._layer_hint_label: ctk.CTkLabel | None = None
+        self._title_label: ctk.CTkLabel | None = None
+        self._empty_label: ctk.CTkLabel | None = None
+        self._param_form: ParamForm | None = None
+        self._wrap_width = max(140, theme.INSPECTOR_WIDTH - 40)
 
         self._mode_pill = SegmentedPill(
             self, [("single", "Satu metode", None), ("pipeline", "Pipeline", None)], command=self._set_mode,
@@ -303,7 +367,14 @@ class Inspector(ctk.CTkFrame):
         )
         self._body.grid_columnconfigure(0, weight=1)
         self._body.grid(row=2, column=0, sticky="nsew", padx=(4, 0))
-        self._render()
+        self._layers_container = ctk.CTkFrame(self._body, fg_color="transparent")
+        self._layers_container.grid_columnconfigure(0, weight=1)
+        self._layers_container.grid(row=0, column=0, sticky="ew")
+        self._settings_container = ctk.CTkFrame(self._body, fg_color="transparent")
+        self._settings_container.grid_columnconfigure(0, weight=1)
+        self._settings_container.grid(row=1, column=0, sticky="ew")
+        self._body.bind("<Configure>", self._on_body_resize, add="+")
+        self._render_all()
 
     # --- API untuk app ---------------------------------------------------------------
     @property
@@ -327,42 +398,61 @@ class Inspector(ctk.CTkFrame):
     def pick_method(self, method_id: str) -> None:
         """Klik kartu: pakai metode (Satu metode) atau tambah layer (Pipeline)."""
         if self._mode == "single":
-            if method_id != self._single_id:
-                self._single_id = method_id
-                self._single_params = default_params(self._registry[method_id])
+            if method_id == self._single_id:
+                return
+            self._single_id = method_id
+            self._single_params = default_params(self._registry[method_id])
+            self._rebuild_settings()
         else:
             self._selected_step = self._engine.add_step(method_id).step_uid
-        self._changed()
+            self._rebuild_layers()
+            self._rebuild_settings()
+        self._on_selection(self.active_method_id())
+        self._on_change()
 
     def set_mode(self, mode: Mode) -> None:
         self._set_mode(mode)
 
     def reset_parameters(self) -> None:
-        """Ctrl+R: kembalikan pengaturan metode atau layer aktif ke default."""
+        """Ctrl+R: kembalikan pengaturan metode atau layer aktif ke default tanpa rebuild widget."""
+        defaults: dict[str, Any] | None = None
         if self._mode == "single":
             if self._single_id:
-                self._single_params = default_params(self._registry[self._single_id])
+                defaults = default_params(self._registry[self._single_id])
+                self._single_params = defaults
         else:
             step = self._find_step(self._selected_step)
             if step is not None:
-                for key, value in default_params(self._registry[step.method_id]).items():
+                defaults = default_params(self._registry[step.method_id])
+                for key, value in defaults.items():
                     self._engine.update_step_param(step.step_uid, key, value)
-        self._changed()
+        if defaults is not None:
+            if self._param_form is not None:
+                self._param_form.set_values(defaults)
+            self._on_change()
 
     def move_selected(self, direction: int) -> None:
         """Alt+Up / Alt+Down: geser layer terpilih (alternatif keyboard untuk drag)."""
         if self._mode == "pipeline" and self._find_step(self._selected_step) is not None:
             self._engine.move_step(self._selected_step, direction)
-            self._changed()
+            if self.layer_list is not None:
+                self.layer_list.sync_order(self._engine.steps)
+            self._update_settings_title()
+            self._on_change()
 
     # --- Internal ------------------------------------------------------------------------
     def _find_step(self, uid: str | None) -> Any:
         return next((s for s in self._engine.steps if s.step_uid == uid), None)
 
-    def _changed(self) -> None:
-        self._render()
-        self._on_selection(self.active_method_id())
-        self._on_change()
+    def _on_body_resize(self, event: Any) -> None:
+        self._wrap_width = max(140, round(event.width / scaling_of(self)) - 32)
+        for widget in (self._layer_hint_label, self._title_label, self._empty_label):
+            if widget is not None and widget.winfo_exists():
+                widget.configure(wraplength=self._wrap_width)
+
+    def _clear_container(self, container: ctk.CTkFrame) -> None:
+        for child in container.winfo_children():
+            child.destroy()
 
     def _set_mode(self, mode: str) -> None:
         self._mode = "pipeline" if mode == "pipeline" else "single"
@@ -375,24 +465,42 @@ class Inspector(ctk.CTkFrame):
         if self._mode == "pipeline" and self._find_step(self._selected_step) is None:
             steps = self._engine.steps
             self._selected_step = steps[-1].step_uid if steps else None
-        self._changed()
+        self._render_all()
+        self._on_selection(self.active_method_id())
+        self._on_change()
 
-    def _render(self) -> None:
-        for child in self._body.winfo_children():
-            child.destroy()
-        self.layer_list = None
+    def _render_all(self) -> None:
+        self._empty_label = None
         if not self._registry:
-            ctk.CTkLabel(self._body, text=NO_METHODS, wraplength=250, justify="left", **theme.label("muted")).grid(
-                row=0, column=0, sticky="w", padx=8, pady=theme.PAD
+            self._layers_container.grid_remove()
+            self._clear_container(self._layers_container)
+            self._clear_container(self._settings_container)
+            self.layer_list = None
+            self._layer_hint_label = None
+            self._title_label = None
+            self._param_form = None
+            self._empty_label = ctk.CTkLabel(
+                self._settings_container, text=NO_METHODS, wraplength=self._wrap_width,
+                justify="left", **theme.label("muted"),
             )
+            self._empty_label.grid(row=0, column=0, sticky="w", padx=8, pady=theme.PAD)
             return
-        row = self._render_layers(0) if self._mode == "pipeline" else 0
-        self._render_settings(row)
+        if self._mode == "pipeline":
+            self._layers_container.grid(row=0, column=0, sticky="ew")
+            self._rebuild_layers()
+        else:
+            self._layers_container.grid_remove()
+            self._clear_container(self._layers_container)
+            self.layer_list = None
+            self._layer_hint_label = None
+        self._rebuild_settings()
 
-    def _render_layers(self, row: int) -> int:
+    def _rebuild_layers(self) -> None:
+        self._clear_container(self._layers_container)
+        self.layer_list = None
         steps = self._engine.steps
-        header = ctk.CTkFrame(self._body, fg_color="transparent")
-        header.grid(row=row, column=0, sticky="ew", padx=(8, 12), pady=(theme.PAD, 0))
+        header = ctk.CTkFrame(self._layers_container, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=(8, 12), pady=(theme.PAD, 0))
         header.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(header, text="Layer", anchor="w", **theme.label("title")).grid(row=0, column=0, sticky="w")
         if steps:
@@ -401,24 +509,43 @@ class Inspector(ctk.CTkFrame):
             theme.make_focusable(clear)
         hint = ("Diterapkan dari atas ke bawah. Seret untuk mengubah urutan." if steps
                 else "Belum ada layer. Klik kartu metode di kiri untuk menambah.")
-        ctk.CTkLabel(self._body, text=hint, anchor="w", justify="left", wraplength=260, **theme.label("caption")).grid(
-            row=row + 1, column=0, sticky="ew", padx=(8, 12), pady=(2, theme.GAP)
+        self._layer_hint_label = ctk.CTkLabel(
+            self._layers_container, text=hint, anchor="w", justify="left",
+            wraplength=self._wrap_width, **theme.label("caption"),
         )
-        row += 2
+        self._layer_hint_label.grid(row=1, column=0, sticky="ew", padx=(8, 12), pady=(2, theme.GAP))
+        row = 2
         if steps:
             self.layer_list = LayerList(
-                self._body, self._engine, self._registry, self._selected_step,
+                self._layers_container, self._engine, self._registry, self._selected_step,
                 on_select=self._select_layer, on_reorder=self._reorder, on_toggle=self._toggle,
             )
             self.layer_list.grid(row=row, column=0, sticky="ew", padx=(8, 12))
             row += 1
-        theme.divider(self._body).grid(row=row, column=0, sticky="ew", padx=(8, 12), pady=(theme.GAP, 0))
-        return row + 1
+        theme.divider(self._layers_container).grid(row=row, column=0, sticky="ew", padx=(8, 12), pady=(theme.GAP, 0))
 
-    def _render_settings(self, row: int) -> None:
+    def _active_title(self) -> str:
+        if self._mode == "single":
+            return self._registry[self._single_id].display_name if self._single_id else ""
+        step = self._find_step(self._selected_step)
+        if step is None:
+            return ""
+        index = next(i for i, s in enumerate(self._engine.steps) if s.step_uid == step.step_uid)
+        return f"Layer {index + 1}: {self._registry[step.method_id].display_name}"
+
+    def _update_settings_title(self) -> None:
+        if self._title_label is not None and self._title_label.winfo_exists():
+            title = self._active_title()
+            if title:
+                self._title_label.configure(text=title)
+
+    def _rebuild_settings(self) -> None:
+        self._clear_container(self._settings_container)
+        self._title_label = None
+        self._param_form = None
         if self._mode == "single":
             method_id, params = self._single_id, self._single_params
-            title = self._registry[method_id].display_name if method_id else ""
+            title = self._active_title()
 
             def on_param(key: str, value: Any) -> None:
                 self._single_params[key] = value
@@ -428,8 +555,7 @@ class Inspector(ctk.CTkFrame):
             if step is None:
                 return
             method_id, params = step.method_id, step.params
-            index = next(i for i, s in enumerate(self._engine.steps) if s.step_uid == step.step_uid)
-            title = f"Layer {index + 1}: {self._registry[method_id].display_name}"
+            title = self._active_title()
 
             def on_param(key: str, value: Any, uid: str = step.step_uid) -> None:
                 self._engine.update_step_param(uid, key, value)
@@ -438,11 +564,13 @@ class Inspector(ctk.CTkFrame):
         if method_id is None:
             return
         # Judul punya baris sendiri dan dibungkus, jadi tidak pernah menimpa tombol.
-        ctk.CTkLabel(self._body, text=title, anchor="w", justify="left", wraplength=260, **theme.label("title")).grid(
-            row=row, column=0, sticky="ew", padx=(8, 12), pady=(theme.PAD, 6)
+        self._title_label = ctk.CTkLabel(
+            self._settings_container, text=title, anchor="w", justify="left",
+            wraplength=self._wrap_width, **theme.label("title"),
         )
-        actions = ctk.CTkFrame(self._body, fg_color="transparent")
-        actions.grid(row=row + 1, column=0, sticky="w", padx=(8, 12), pady=(0, theme.PAD))
+        self._title_label.grid(row=0, column=0, sticky="ew", padx=(8, 12), pady=(theme.PAD, 6))
+        actions = ctk.CTkFrame(self._settings_container, fg_color="transparent")
+        actions.grid(row=1, column=0, sticky="w", padx=(8, 12), pady=(0, theme.PAD))
         buttons: list[tuple[str, Callable[[], None]]] = [("Reset", self.reset_parameters)]
         if self._mode == "pipeline":
             buttons.append(("Hapus layer", lambda: self._remove(self._selected_step)))
@@ -450,27 +578,35 @@ class Inspector(ctk.CTkFrame):
             button = ctk.CTkButton(actions, text=text, width=72, command=callback, **theme.small_button())
             button.grid(row=0, column=column, padx=(0, 6))
             theme.make_focusable(button)
-        build_param_rows(self._body, self._registry[method_id].params_schema, params, on_param).grid(
-            row=row + 2, column=0, sticky="ew", padx=(8, 12)
+        self._param_form = build_param_rows(
+            self._settings_container, self._registry[method_id].params_schema, params, on_param
         )
+        self._param_form.grid(row=2, column=0, sticky="ew", padx=(8, 12))
 
     def _select_layer(self, uid: str) -> None:
         if uid != self._selected_step:
             self._selected_step = uid
-            self._render()
+            if self.layer_list is not None:
+                self.layer_list.set_selected(uid)
+            self._rebuild_settings()
             self._on_selection(self.active_method_id())
 
     def _reorder(self, order: list[str]) -> None:
-        """Terapkan urutan hasil drag ke PipelineEngine lewat move_step."""
+        """Terapkan urutan hasil drag ke PipelineEngine lewat move_step tanpa rebuild slider."""
         for target, uid in enumerate(order):
             current = next(i for i, s in enumerate(self._engine.steps) if s.step_uid == uid)
             for _ in range(current - target):
                 self._engine.move_step(uid, -1)
-        self._changed()
+        if self.layer_list is not None:
+            self.layer_list.sync_order(self._engine.steps)
+        self._update_settings_title()
+        self._on_change()
 
     def _toggle(self, uid: str, enabled: bool) -> None:
         self._engine.set_step_enabled(uid, enabled)
-        self._changed()
+        if self.layer_list is not None:
+            self.layer_list.set_step_enabled(uid, enabled)
+        self._on_change()
 
     def _remove(self, uid: str | None) -> None:
         if uid is None:
@@ -478,9 +614,15 @@ class Inspector(ctk.CTkFrame):
         self._engine.remove_step(uid)
         steps = self._engine.steps
         self._selected_step = steps[-1].step_uid if steps else None
-        self._changed()
+        self._rebuild_layers()
+        self._rebuild_settings()
+        self._on_selection(self.active_method_id())
+        self._on_change()
 
     def _clear(self) -> None:
         self._engine.clear()
         self._selected_step = None
-        self._changed()
+        self._rebuild_layers()
+        self._rebuild_settings()
+        self._on_selection(self.active_method_id())
+        self._on_change()

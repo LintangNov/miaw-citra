@@ -16,10 +16,13 @@ from src.io import (
     PHOTO_MAX_PREVIEW_EDGE,
     VIDEO_MAX_PREVIEW_EDGE,
     CameraSource,
+    LiveVideoRecorder,
     MediaController,
     MediaError,
     PhotoSource,
+    RecordingStats,
     VideoSource,
+    default_recording_path,
     export_image,
     export_video,
 )
@@ -224,17 +227,17 @@ def test_source_video_file_controls_seek_play_pause_loop_and_cleanup(
     assert threading.active_count() <= baseline_threads + 1
 
 
-def test_source_live_video_defaults_autoplay_and_loop(tmp_path: Path) -> None:
-    """VideoSource(path, live=True) harus otomatis play dan loop aktif saat open()."""
+def test_source_video_live_compat_defaults_autoplay_and_loop(tmp_path: Path) -> None:
+    """VideoSource(path, live=True) mengaktifkan autoplay dan loop dengan source_type video_file."""
     video_path = tmp_path / "live_klip.mp4"
     _write_synthetic_mp4(video_path, frame_count=6, width=960, height=540, fps=30.0)
 
     live_video = VideoSource(video_path, live=True)
-    assert live_video.source_type == "live_video"
+    assert live_video.source_type == "video_file"
     live_video.open()
     try:
         info = live_video.info()
-        assert info.source_type == "live_video"
+        assert info.source_type == "video_file"
         assert live_video.is_playing is True
         assert live_video.loop is True
 
@@ -340,6 +343,7 @@ def test_source_controller_switches_all_4_modes_cleanly(tmp_path: Path) -> None:
     _write_synthetic_mp4(video_path, frame_count=4, width=640, height=480)
 
     cam_cap = _MockCapture(opened=True, frames=[np.full((480, 640, 3), 90, dtype=np.uint8)])
+    rec_cap = _MockCapture(opened=True, frames=[np.full((480, 640, 3), 140, dtype=np.uint8)])
     controller = MediaController()
     assert controller.read_latest() is None
 
@@ -356,17 +360,18 @@ def test_source_controller_switches_all_4_modes_cleanly(tmp_path: Path) -> None:
         assert not v.is_open()
         assert controller.info().source_type == "live_camera"
 
-        lv = controller.open_live_video(video_path)
+        rc = controller.open_camera_record(0, capture_factory=lambda idx, backend=None: rec_cap)
         assert not c.is_open()
         assert cam_cap.released is True
-        assert controller.info().source_type == "live_video"
-        assert lv.is_playing is True
+        assert controller.info().source_type == "live_camera_record"
+        assert rc.read_latest() is not None
     finally:
         controller.close()
 
     assert controller.active_source is None
     assert controller.read_latest() is None
-    assert not lv.is_open()
+    assert not rc.is_open()
+    assert rec_cap.released is True
 
 
 def test_export_image_full_resolution_with_spaced_and_unicode_path(
@@ -467,3 +472,68 @@ def test_export_video_supports_cancellation_and_handles_missing_input(
 
     with pytest.raises(MediaError, match="tidak ditemukan"):
         export_video(tmp_path / "tidak_ada.mp4", out_path, lambda f: f)
+
+
+def test_export_default_recording_path_uses_miaw_citra_subfolder(tmp_path: Path) -> None:
+    """default_recording_path membuat path MP4 unik di dalam <base>/miaw-citra/."""
+    first = default_recording_path(tmp_path)
+    assert first.parent == tmp_path / "miaw-citra"
+    assert first.suffix == ".mp4"
+    assert first.name.startswith("rekam_")
+
+    first.parent.mkdir(parents=True, exist_ok=True)
+    first.write_bytes(b"placeholder")
+    second = default_recording_path(tmp_path)
+    assert second != first
+    assert second.parent == first.parent
+
+
+def test_export_live_video_recorder_pacing_pause_and_readable_mp4(tmp_path: Path) -> None:
+    """LiveVideoRecorder menjaga durasi sesuai waktu nyata dan menghasilkan MP4 valid."""
+    out_path = tmp_path / "Videos" / "miaw-citra" / "auto_rekam.mp4"
+    recorder = LiveVideoRecorder(out_path, target_fps=20.0)
+    frame_a = np.full((360, 640, 3), 75, dtype=np.uint8)
+    frame_b = np.full((360, 640, 3), 185, dtype=np.uint8)
+
+    recorder.start()
+    try:
+        for idx in range(4):
+            recorder.submit_frame(frame_a if idx % 2 == 0 else frame_b)
+            time.sleep(0.08)
+
+        recorder.pause()
+        paused_stats = recorder.stats()
+        assert paused_stats.is_paused is True
+        time.sleep(0.15)
+        recorder.submit_frame(frame_a)
+
+        recorder.resume()
+        recorder.submit_frame(frame_b)
+        time.sleep(0.12)
+    finally:
+        final_stats = recorder.stop()
+
+    assert isinstance(final_stats, RecordingStats)
+    assert final_stats.is_recording is False
+    assert out_path.is_file()
+    assert final_stats.bytes_written > 0
+    # Karena pacing 20 FPS selama ~0.44s aktif, jumlah frame lebih besar dari jumlah submit (5).
+    assert final_stats.frames_written >= 6
+
+    # Idempotent stop() aman dipanggil ulang.
+    second_stats = recorder.stop()
+    assert second_stats.frames_written == final_stats.frames_written
+
+    cap = cv2.VideoCapture(str(out_path))
+    try:
+        assert cap.isOpened()
+        out_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        out_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        out_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        ret, decoded = cap.read()
+        assert ret is True
+        assert decoded is not None
+        assert (out_w, out_h) == (640, 360)
+        assert out_frames == final_stats.frames_written
+    finally:
+        cap.release()

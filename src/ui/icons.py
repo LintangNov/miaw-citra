@@ -20,6 +20,7 @@ GLYPHS: dict[str, str] = {
     "photo": "\ue91b",
     "video": "\ue714",
     "camera": "\ue722",
+    "record": "\ue7c8",
     "live": "\ue93e",
     "save": "\ue896",
     "play": "\ue768",

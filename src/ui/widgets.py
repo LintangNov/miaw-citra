@@ -16,11 +16,11 @@ from src.ui.icons import photo
 
 # Label ramah untuk nilai pilihan dari image-engine. Nilai aslinya tidak diubah.
 CHOICE_LABELS: dict[str, str] = {
-    "linear": "Linear", "contrast_stretch": "Stretch", "standard": "Standar", "clahe": "CLAHE",
-    "none": "Tanpa", "salt_pepper": "Salt & pepper", "gaussian": "Gaussian", "median": "Median",
-    "mean": "Rata-rata", "unsharp_mask": "Unsharp", "laplacian": "Laplacian", "canny": "Canny",
+    "linear": "Linear", "contrast_stretch": "Stretch", "standard": "Standard", "clahe": "CLAHE",
+    "none": "None", "salt_pepper": "Salt & Pepper", "gaussian": "Gaussian", "median": "Median",
+    "mean": "Mean", "unsharp_mask": "Unsharp Mask", "laplacian": "Laplacian", "canny": "Canny",
     "sobel": "Sobel", "prewitt": "Prewitt", "otsu": "Otsu", "manual": "Manual",
-    "adaptive_gaussian": "Adaptif",
+    "adaptive_gaussian": "Adaptive",
 }
 
 
@@ -256,15 +256,90 @@ class SegmentedPill(tk.Canvas):
         self._paint()
 
 
+# --- Pegangan geser panel (Sash) ------------------------------------------------------
+class SplitSash(ctk.CTkFrame):
+    """Pemisah vertikal selebar 5px dengan garis 1px untuk mengubah lebar sidebar."""
+
+    def __init__(
+        self,
+        master: Any,
+        on_start: Callable[[], None],
+        on_drag: Callable[[float], None],
+        on_reset: Callable[[], None] | None = None,
+    ) -> None:
+        super().__init__(master, width=5, corner_radius=0, fg_color=theme.BG_WINDOW, cursor="sb_h_double_arrow")
+        self.grid_propagate(False)
+        self._on_start = on_start
+        self._on_drag = on_drag
+        self._on_reset = on_reset
+        self._start_x: float | None = None
+        self._scale = scaling_of(self)
+        self._line = ctk.CTkFrame(self, width=1, corner_radius=0, fg_color=theme.BORDER_DIVIDER, cursor="sb_h_double_arrow")
+        self._line.place(relx=0.5, rely=0, relheight=1, anchor="n")
+
+        for widget in (self, self._line):
+            widget.bind("<Enter>", lambda _e: self._set_visual(hover=True), add="+")
+            widget.bind("<Leave>", lambda _e: self._set_visual(hover=False), add="+")
+            widget.bind("<ButtonPress-1>", self._press, add="+")
+            widget.bind("<B1-Motion>", self._motion, add="+")
+            widget.bind("<ButtonRelease-1>", self._release, add="+")
+            if on_reset is not None:
+                widget.bind("<Double-Button-1>", lambda _e: on_reset(), add="+")
+
+    def _set_visual(self, *, hover: bool) -> None:
+        if self._start_x is not None:
+            self._line.configure(fg_color=theme.ACTION_PRIMARY_BG)
+        else:
+            self._line.configure(fg_color=theme.BORDER_CONTROL if hover else theme.BORDER_DIVIDER)
+
+    def _press(self, event: Any) -> None:
+        self._scale = scaling_of(self)
+        self._start_x = float(event.x_root)
+        self._on_start()
+        self._set_visual(hover=True)
+
+    def _motion(self, event: Any) -> None:
+        if self._start_x is None:
+            return
+        delta = (float(event.x_root) - self._start_x) / max(0.5, self._scale)
+        self._on_drag(delta)
+
+    def _release(self, _event: Any) -> None:
+        self._start_x = None
+        self._set_visual(hover=False)
+
+
 # --- Baris parameter ------------------------------------------------------------------
 ParamChange = Callable[[str, Any], None]
+
+
+class ParamForm(ctk.CTkFrame):
+    """Kumpulan baris parameter yang bisa diperbarui nilainya di tempat saat Reset."""
+
+    def __init__(self, master: Any) -> None:
+        super().__init__(master, fg_color="transparent")
+        self.grid_columnconfigure(0, weight=1)
+        self._setters: dict[str, Callable[[Any], None]] = {}
+
+    def register_setter(self, key: str, setter: Callable[[Any], None]) -> None:
+        self._setters[key] = setter
+
+    def set_values(self, values: Mapping[str, Any]) -> None:
+        for key, setter in self._setters.items():
+            if key in values:
+                setter(values[key])
 
 
 def _format(spec: ParamSpec, value: Any) -> str:
     return f"{float(value):.2f}" if spec.kind == "float" else str(int(value))
 
 
-def _slider_row(master: Any, spec: ParamSpec, value: Any, on_change: ParamChange) -> ctk.CTkFrame:
+def _slider_row(
+    master: Any,
+    spec: ParamSpec,
+    value: Any,
+    on_change: ParamChange,
+) -> tuple[ctk.CTkFrame, Callable[[Any], None]]:
     """Baris 1: label + kotak nilai yang bisa diketik. Baris 2: slider penuh."""
     lo = float(spec.min_val if spec.min_val is not None else 0)
     hi = float(spec.max_val if spec.max_val is not None else 100)
@@ -286,6 +361,11 @@ def _slider_row(master: Any, spec: ParamSpec, value: Any, on_change: ParamChange
         box.delete(0, "end")
         box.insert(0, _format(spec, current))
 
+    def set_silent(raw: Any) -> None:
+        current = snap(float(raw))
+        bar.set(float(current))
+        show(current)
+
     def apply(raw: float) -> None:
         current = snap(raw)
         bar.set(float(current))
@@ -302,10 +382,9 @@ def _slider_row(master: Any, spec: ParamSpec, value: Any, on_change: ParamChange
     bar.configure(command=apply)
     box.bind("<Return>", from_box)
     box.bind("<FocusOut>", from_box, add="+")
-    bar.set(float(value))
-    show(value)
+    set_silent(value)
     theme.make_focusable(bar, activate=lambda: None, step=lambda d: apply(bar.get() + d * step))
-    return row
+    return row, set_silent
 
 
 def build_param_rows(
@@ -313,10 +392,9 @@ def build_param_rows(
     schema: Sequence[ParamSpec],
     values: Mapping[str, Any],
     on_change: ParamChange,
-) -> ctk.CTkFrame:
+) -> ParamForm:
     """Kontrol untuk setiap ParamSpec: slider, pill (<= 3 pilihan), menu, atau switch."""
-    frame = ctk.CTkFrame(master, fg_color="transparent")
-    frame.grid_columnconfigure(0, weight=1)
+    frame = ParamForm(master)
     if not schema:
         ctk.CTkLabel(frame, text="Metode ini tidak punya pengaturan.", **theme.label("muted")).grid(
             row=0, column=0, sticky="w"
@@ -327,7 +405,9 @@ def build_param_rows(
         value = values.get(spec.key, spec.default)
         pady = (0, 16)
         if spec.kind in ("int", "float"):
-            _slider_row(frame, spec, value, on_change).grid(row=index, column=0, sticky="ew", pady=pady)
+            row, setter = _slider_row(frame, spec, value, on_change)
+            row.grid(row=index, column=0, sticky="ew", pady=pady)
+            frame.register_setter(spec.key, setter)
         elif spec.kind == "choice":
             cell = ctk.CTkFrame(frame, fg_color="transparent")
             cell.grid_columnconfigure(0, weight=1)
@@ -338,6 +418,7 @@ def build_param_rows(
                     equal_width=False, segment_padding=10,
                     command=lambda choice, key=spec.key: on_change(key, choice),
                 )
+                frame.register_setter(spec.key, lambda v, p=control: p.set(str(v), animated=True))
             else:
                 names = {choice_label(c): c for c in spec.choices}
                 control = ctk.CTkOptionMenu(
@@ -346,6 +427,7 @@ def build_param_rows(
                 )
                 control.set(choice_label(str(value)))
                 theme.make_focusable(control, activate=control._open_dropdown_menu)
+                frame.register_setter(spec.key, lambda v, m=control: m.set(choice_label(str(v))))
             control.grid(row=1, column=0, sticky="ew", pady=(6, 0))
             cell.grid(row=index, column=0, sticky="ew", pady=pady)
         else:
@@ -356,4 +438,5 @@ def build_param_rows(
             )
             toggle.grid(row=index, column=0, sticky="w", pady=pady)
             theme.make_focusable(toggle, activate=toggle.toggle)
+            frame.register_setter(spec.key, lambda v, bv=var: bv.set(bool(v)))
     return frame

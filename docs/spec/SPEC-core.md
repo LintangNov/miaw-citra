@@ -2,7 +2,7 @@
 
 ## Objective
 
-Membangun aplikasi desktop pengolahan citra digital (`miaw-citra`) untuk proyek akhir mata kuliah Pengolahan Citra. Aplikasi ini memungkinkan pengguna memproses **foto, video upload, live kamera, dan live video (pemutaran video sambil parameter diubah secara langsung)** menggunakan **8 metode pengolahan citra** baik secara tunggal maupun digabungkan berurutan melalui **Pipeline Builder**, serta menampilkan **histogram Before & After secara real-time di setiap fitur**.
+Membangun aplikasi desktop pengolahan citra digital (`miaw-citra`) untuk proyek akhir mata kuliah Pengolahan Citra. Aplikasi ini memungkinkan pengguna memproses **foto, video upload (termasuk ubah parameter secara langsung saat diputar), live kamera, dan rekam kamera otomatis (Live Cam + Auto Record ke MP4)** menggunakan **8 metode pengolahan citra** baik secara tunggal maupun digabungkan berurutan melalui **Pipeline Builder**, serta menampilkan **histogram Before & After secara real-time di setiap fitur**.
 
 ### Target Pengguna
 - Mahasiswa/tim pengembang saat mendemokan konsep dan perbandingan visual serta distribusi piksel dari 8 metode pengolahan citra.
@@ -157,7 +157,7 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
 ## Success Criteria
 
 1. Aplikasi desktop berjalan di Windows melalui `python -m src.main` tanpa error di konsol.
-2. Keempat sumber input (Upload Foto, Upload Video, Live Kamera, Live Video dengan slider parameter langsung) berfungsi penuh dan stabil saat berganti input.
+2. Keempat sumber input (Upload Foto, Upload Video dengan slider parameter langsung, Live Kamera, Rekam Kamera otomatis) berfungsi penuh dan stabil saat berganti input.
 3. Seluruh 8 metode menghasilkan output visual yang benar dan dapat digabungkan serta diatur urutannya di Pipeline Builder.
 4. Histogram Before & After tampil di semua fitur (Single dan Pipeline) serta update secara real-time saat video atau kamera berjalan.
 5. Seluruh panel memakai token light mode dan lolos kontras WCAG AA sesuai `docs/DESIGN.md`.
@@ -165,14 +165,15 @@ def ensure_uint8_bgr(frame: np.ndarray) -> np.ndarray:
 
 ## Out of Scope (Deferred to V2)
 
-- **Streaming jaringan RTSP/HTTP IP Camera:** Fokus V1 untuk "Live Video" adalah pemutaran video lokal dengan pengubahan parameter secara langsung; dukungan URL stream ditunda ke V2.
+- **Streaming jaringan RTSP/HTTP IP Camera:** Fokus V1 memakai input lokal dan kamera perangkat (`Kamera` serta `Rekam Kamera` otomatis ke MP4); dukungan URL stream ditunda ke V2.
+- **Audio Video:** OpenCV hanya memproses frame citra tanpa stream audio; pemutaran dan muxing audio ditunda ke V2.
 - **Simpan/Muat Preset Pipeline ke file JSON:** Fitur ekspor-impor konfigurasi pipeline ditunda ke V2 agar V1 fokus pada builder interaktif di memori.
 - **Penambahan Metode Ranah Frekuensi (FFT) / K-Means / Steganografi:** Ditunda ke V2 agar 8 metode V1 berjalan ringan pada 25+ FPS di live kamera.
 
 ## Architectural Decisions (Resolved Open Questions)
 
 1. **Proxy Preview + Full-Resolution Export (Best Practice):**
-   - **Live Kamera, Upload Video, dan Live Video:** Frame yang dikirim ke `image-engine` dan `histogram` saat pemutaran real-time dibatasi pada sisi terpanjang maksimal `720px` (downscale dengan `cv2.INTER_AREA` sambil mempertahankan rasio aspek). Pada split viewport Before/After, lebar tiap panel berkisar `450px` sampai `550px`, sehingga `720px` tetap tajam di layar sekaligus menurunkan beban piksel video 1080p/4K agar pipeline multi-metode berjalan lancar (`>= 25 FPS`).
+   - **Live Kamera, Upload Video, dan Rekam Kamera:** Frame yang dikirim ke `image-engine` dan `histogram` saat pemutaran real-time dibatasi pada sisi terpanjang maksimal `720px` (downscale dengan `cv2.INTER_AREA` sambil mempertahankan rasio aspek). Pada split viewport Before/After, lebar tiap panel berkisar `450px` sampai `550px`, sehingga `720px` tetap tajam di layar sekaligus menurunkan beban piksel video 1080p/4K agar pipeline multi-metode berjalan lancar (`>= 25 FPS`). Perekaman otomatis `Rekam Kamera` merekam frame terproses pada skala preview dengan kompensasi waktu nyata agar durasi `.mp4` tetap 1:1.
    - **Upload Foto:** Frame preview dibatasi pada sisi terpanjang maksimal `960px` agar penggeseran slider tetap responsif untuk foto beresolusi tinggi (misal kamera HP 12MP+), sedangkan `PhotoSource` tetap menyimpan frame asli di memori.
    - **Export (Simpan Foto & Export Video):** Selalu memproses frame asli beresolusi penuh (`original_full_bgr` untuk foto dan pembacaan ulang `cv2.VideoCapture` sumber untuk video) sehingga kualitas output tersimpan tidak berkurang.
 

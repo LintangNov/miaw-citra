@@ -51,12 +51,12 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
 ## Batch 1C: Anggota 3 (`media-io`)
 
 - [x] **T-3.1: Implementasi pembacaan 4 sumber input (`PhotoSource`, `VideoSource`, `CameraSource`)**
-  - Acceptance: Mendukung Foto (`np.fromfile` + `imdecode`), Video Upload (Play/Pause/Seek/Loop), Live Kamera (`CAP_DSHOW` + Freeze/Resume + release aman), dan Live Video (auto-play loop dengan pembacaan frame thread-safe dan batas `max_preview_edge`).
+  - Acceptance: Mendukung Foto (`np.fromfile` + `imdecode`), Video Upload (Play/Pause/Seek/Loop), Live Kamera (`CAP_DSHOW` + Freeze/Resume + release aman), dan Rekam Kamera Otomatis (`source_type="live_camera_record"`) dengan pembacaan frame thread-safe dan batas `max_preview_edge`.
   - Verify: `pytest tests/test_media_io.py -k "source"` lolos, termasuk uji path berspasi dan uji `MediaError` saat file/kamera tidak valid.
   - Files: `src/io/sources.py`, `tests/test_media_io.py`.
 
-- [x] **T-3.2: Implementasi `exporter.py` (Simpan Foto dan Export Video beresolusi asli)**
-  - Acceptance: Simpan foto (`.png`/`.jpg`) dan render video penuh dengan progress callback serta dukungan pembatalan lewat `threading.Event`.
+- [x] **T-3.2: Implementasi `exporter.py` (Simpan Foto, Export Video, dan Auto Record)**
+  - Acceptance: Simpan foto (`.png`/`.jpg`), render video penuh dengan progress callback serta pembatalan `threading.Event`, dan perekaman kamera otomatis `LiveVideoRecorder` ke `Videos/miaw-citra` dengan kompensasi waktu nyata.
   - Verify: `pytest tests/test_media_io.py -k "export"` lolos dan menghasilkan file yang bisa dibaca kembali oleh OpenCV.
   - Files: `src/io/exporter.py`, `tests/test_media_io.py`.
 
@@ -80,8 +80,8 @@ Dokumen ini merupakan artefak **Phase 3 (Tasks)** dari alur Spec-Driven Developm
   - Files: `src/ui/control_rail.py`.
 
 - [ ] **T-4.4: Integrasi penuh di `src/ui/app.py`, `src/main.py`, dan shortcut keyboard**
-  - Acceptance: Keempat mode input terhubung penuh ke UI loop non-blocking (`after`), shortcut `Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc` berfungsi, serta resource kamera/thread bersih saat ditutup.
-  - Verify: Click-through seluruh tombol pada Foto, Video Upload, Live Kamera, Live Video, dan Export tanpa error di terminal.
+  - Acceptance: Keempat mode input (`Foto`, `Video`, `Kamera`, `Rekam Kamera`) terhubung penuh ke UI loop non-blocking (`after`), sidebar kiri/kanan resizable via sash drag, `Inspector` update parsial tanpa rebuild total, shortcut `Space`, `Ctrl+O`, `Ctrl+S`, `Ctrl+R`, `Esc` berfungsi, serta recorder/kamera/thread bersih saat ditutup.
+  - Verify: Click-through seluruh tombol pada Foto, Video Upload, Live Kamera, Rekam Kamera (Auto Record), dan Export tanpa error di terminal.
   - Files: `src/ui/app.py`, `src/main.py`.
 
 ---

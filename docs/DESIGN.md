@@ -52,15 +52,15 @@ Contrast ratios computed with the WCAG 2.x relative luminance formula (AA: 4.5:1
 
 ```text
 +------------------------------------------------------------------------------+
-| ( Foto | Video | Kamera | Live Video )                      [ Simpan hasil ] |
+| ( Foto | Video | Kamera | Rekam Kamera )                    [ Simpan hasil ] |
 +----------------+-----------------------------------------+-------------------+
 | Metode         |  Asli               Hasil               | ( Satu | Pipeline)|
-| Perbaikan      | +---------------+  +---------------+    |                   |
-| [Kecerahan][Ne]| |  drop zone:   |  | Hasil muncul  |    | Layer             |
-| [Gamma ][Equal]| |  [Pilih foto] |  | di sini.      |    |  = 1 Gamma    on  |
-| Restorasi      | |  atau seret   |  |               |    |  = 2 Negatif  on  |
-| [Filter][Tajam]| +---------------+  +---------------+    |                   |
-| Segmentasi     |  [Putar] ------o------ 00:12 / 00:45    | Gamma             |
+| Enhancement    | +---------------+  +---------------+    |                   |
+| [Bright ][Neg  ]| |  drop zone:   |  | Hasil muncul  |    | Layer             |
+| [Gamma  ][Hist ]| |  [Pilih foto] |  | di sini.      |    |  = 1 Gamma    on  |
+| Restoration    | |  atau seret   |  |               |    |  = 2 Negative on  |
+| [Noise  ][Sharp]| +---------------+  +---------------+    |                   |
+| Segmentation   |  [Putar] ------o------ 00:12 / 00:45    | Gamma Transform   |
 | [Tepi  ][Ambang| +-------------------------------------+ | Gamma [1.20] --o  |
 |                | | Histogram   ( Grayscale | RGB )     | | [Reset]           |
 +----------------+-----------------------------------------+-------------------+
@@ -68,10 +68,10 @@ Contrast ratios computed with the WCAG 2.x relative luminance formula (AA: 4.5:1
 +------------------------------------------------------------------------------+
 ```
 
-1. **Top bar:** Segmented pill for the 4 sources (icon + label). Choosing a source switches the canvas to that source; it does not open a dialog by itself. A camera index menu appears only while Kamera is active. Right: primary `Simpan hasil`.
-2. **Method sidebar (left, 264px):** Method cards in 2 columns, grouped under `Perbaikan`, `Restorasi`, `Segmentasi`. Long names wrap to two lines. Click uses the method (Satu metode) or adds a layer (Pipeline).
-3. **Canvas (center):** `Asli` and `Hasil` side by side; when the center is narrower than `720px` they stack vertically. The app opens in Foto mode with a drop zone inside `Asli`: `Pilih foto` button plus "atau seret file ke sini". Video mode shows `Pilih video`, Kamera shows `Nyalakan kamera`. When media is loaded, the `Asli` header shows `Ganti` to load another file. Transport bar under the panels for video and camera. Histogram panel at the bottom.
-4. **Inspector (right, 300px):** Segmented `Satu metode | Pipeline`. Pipeline shows `Layer`: rows with a drag handle, order number, name, and on/off switch, applied top to bottom. Drag a row to reorder; keyboard users select a layer and press `Alt+Up`/`Alt+Down`. Below: the selected method or layer title (wraps, never overlaps), action buttons on their own row (`Reset`, `Hapus layer`), then parameters.
+1. **Top bar:** Segmented pill for the 4 sources (icon + label). Choosing a source switches the canvas to that source; it does not open a dialog by itself. A camera index menu appears while `Kamera` or `Rekam Kamera` is active. Right: primary `Simpan hasil`.
+2. **Method sidebar (left, default 264px, resizable 220..420px):** Method cards in 2 columns, grouped under `Enhancement`, `Restoration`, `Segmentation`. Long names wrap dynamically to the sidebar width. Click uses the method (Satu metode) or adds a layer (Pipeline).
+3. **Canvas (center):** `Asli` and `Hasil` side by side; when the center is narrower than `720px` they stack vertically. The app opens in Foto mode with a drop zone inside `Asli`: `Pilih foto` button plus "atau seret file ke sini". Video mode shows `Pilih video`, Kamera shows `Nyalakan kamera`, and Rekam Kamera shows `Mulai rekam` (auto-recording processed frames to `Videos\miaw-citra`). When media is loaded, the `Asli` header shows `Ganti` (files) or `Matikan kamera` (camera/record). Transport bar under the panels for video, camera, and auto-record (`Jeda rekam`/`Lanjut rekam`, elapsed time and file size, `Berhenti & Simpan`). Histogram panel at the bottom.
+4. **Inspector (right, default 300px, resizable 260..480px):** Segmented `Satu metode | Pipeline`. Pipeline shows `Layer`: rows with a drag handle, order number, name, and on/off switch, applied top to bottom. Drag a row to reorder; keyboard users select a layer and press `Alt+Up`/`Alt+Down`. Layer list and parameter controls update incrementally without tearing down unaffected rows. Below: the selected method or layer title (wraps dynamically, never overlaps), action buttons on their own row (`Reset`, `Hapus layer`), then parameters.
 5. **Status bar (bottom):** State, resolution, process time, FPS, Otsu T; `--` without media.
 
 Drag and drop of files works anywhere on the window: an image file opens as Foto, a video file opens as Video.

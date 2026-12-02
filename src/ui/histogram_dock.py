@@ -69,7 +69,7 @@ class HistogramDock(ctk.CTkFrame):
         self.show_empty()
 
     def show_empty(self) -> None:
-        """State Empty: sumbu datar dan teks "Menunggu input citra"."""
+        """State Empty: sumbu datar dan teks ""."""
         self._frames = None
         for stats in self._stats:
             stats.configure(text="Mean --   Std --")
