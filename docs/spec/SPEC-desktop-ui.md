@@ -20,20 +20,22 @@ Menyediakan antarmuka desktop berbasis `CustomTkinter` bergaya aplikasi Windows 
    - `ParamForm` / `build_param_rows()`: baris parameter dari `ParamSpec` (label + kotak nilai yang bisa diketik + slider, pilihan <= 3 sebagai `SegmentedPill`, lebih dari 3 sebagai menu, boolean sebagai switch) yang mendukung `set_values()` di tempat saat `Reset`.
    - `SplitSash`: pegangan geser vertikal selebar 5px (`cursor="sb_h_double_arrow"`) untuk mengubah lebar sidebar kiri dan kanan secara manual (klik ganda untuk kembali ke ukuran default).
 
-4. **`src/ui/filedrop.py`:** Drag-and-drop file dari Windows Explorer ke window memakai API Windows (`DragAcceptFiles`, `WM_DROPFILES`) lewat `ctypes`, tanpa dependensi baru. Di luar Windows fungsi ini tidak melakukan apa-apa.
+4. **`src/ui/camera_devices.py`:** Membaca nama perangkat kamera (`FriendlyName`) dari kategori DirectShow Video Input lewat COM dan `ctypes`, tanpa dependensi baru, di thread latar. Urutannya sama dengan indeks `cv2.VideoCapture(i, cv2.CAP_DSHOW)` yang dipakai `CameraSource`. Mengembalikan `None` jika tidak didukung (bukan Windows atau COM gagal) sehingga UI kembali ke label `Kamera 0..3`, dan list kosong jika tidak ada kamera.
 
-5. **`src/ui/app.py`:** Window `1280x800` (minimum `1024x680`, maximized jika layar lebih kecil). Saat dibuka langsung di mode Foto. Loop `after(16, ...)` menarik frame hanya jika `info().current_frame` berubah. Buka sumber, perekaman otomatis (`LiveVideoRecorder`), dan export berjalan non-blocking di thread latar, serta melepas recorder + kamera dengan aman saat ganti sumber atau keluar.
+5. **`src/ui/filedrop.py`:** Drag-and-drop file dari Windows Explorer ke window memakai API Windows (`DragAcceptFiles`, `WM_DROPFILES`) lewat `ctypes`, tanpa dependensi baru. Di luar Windows fungsi ini tidak melakukan apa-apa.
 
-6. **`src/ui/viewport.py`:**
-   - `TopBar`: pill sumber (`Foto`, `Video`, `Kamera`, `Rekam Kamera`), menu indeks kamera saat `Kamera` atau `Rekam Kamera` aktif, tombol `Simpan hasil`.
+6. **`src/ui/app.py`:** Window `1280x800` (minimum `1024x680`, maximized jika layar lebih kecil). Saat dibuka langsung di mode Foto. Loop `after(16, ...)` menarik frame hanya jika `info().current_frame` berubah. Buka sumber, perekaman otomatis (`LiveVideoRecorder`), dan export berjalan non-blocking di thread latar, serta melepas recorder + kamera dengan aman saat ganti sumber atau keluar.
+
+7. **`src/ui/viewport.py`:**
+   - `TopBar`: pill sumber (`Foto`, `Video`, `Kamera`, `Rekam Kamera`), menu nama perangkat kamera saat `Kamera` atau `Rekam Kamera` aktif (dimuat ulang setiap mode kamera dipilih), tombol `Simpan hasil`.
    - `CanvasArea`: panel `Asli` dan `Hasil` (berdampingan, menumpuk vertikal jika lebar tengah < 720px), drop zone di `Asli` saat kosong (`Pilih foto` / `Pilih video` / `Nyalakan kamera` / `Mulai rekam` + teks keterangan), tombol `Ganti` atau `Matikan kamera` saat media terbuka, banner error/info responsif, bar transport untuk video, kamera, maupun rekam otomatis (`Jeda rekam`/`Lanjut rekam`, durasi & ukuran file, `Berhenti & Simpan`).
    - `StatusBar`: status teks, resolusi, waktu proses, FPS, Otsu T.
 
-7. **`src/ui/control_rail.py`:**
+8. **`src/ui/control_rail.py`:**
    - `MethodSidebar` (kiri, default 264px, resizable `220..420px`): kartu metode 2 kolom per kategori; nama panjang membungkus dinamis mengikuti lebar aktual sidebar.
    - `Inspector` (kanan, default 300px, resizable `260..480px`): pill `Satu metode | Pipeline`; wadah `Layer` dan `Parameter` terpisah agar toggle, pindah layer, reorder, dan `Reset` memperbarui UI secara parsial tanpa menghancurkan panel; daftar `Layer` (pegangan drag, nomor, nama, switch) yang bisa diurutkan dengan drag beranimasi atau `Alt+Up`/`Alt+Down`; judul metode/layer yang membungkus dinamis; baris aksi (`Reset`, `Hapus layer`); baris parameter.
 
-8. **`src/ui/histogram_dock.py`:** Panel histogram dengan pill `Grayscale | RGB`, kanvas `Asli` dan `Hasil`, ringkasan `Mean`/`Std`.
+9. **`src/ui/histogram_dock.py`:** Panel histogram dengan pill `Grayscale | RGB`, kanvas `Asli` dan `Hasil`, ringkasan `Mean`/`Std`.
 
 ## Mandatory Interaction & Anti-Slop Requirements (Mode: DURING)
 
