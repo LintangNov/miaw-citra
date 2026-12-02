@@ -74,15 +74,15 @@ class NoiseFilterProcessor:
     """Tambahkan noise demo opsional, kemudian bersihkan dengan filter spasial."""
 
     method_id = "noise_filter"
-    display_name = "Filter Derau"
+    display_name = "Noise Filter"
     category = "Restoration"
     params_schema = (
-        ParamSpec("add_noise", "Simulasi derau", "choice", "none",
+        ParamSpec("add_noise", "Add Noise", "choice", "none",
                   choices=("none", "salt_pepper", "gaussian")),
-        ParamSpec("noise_amount", "Jumlah derau", "float", 0.03, 0.0, 0.2, 0.01),
-        ParamSpec("filter_type", "Jenis filter", "choice", "median",
+        ParamSpec("noise_amount", "Noise Amount", "float", 0.03, 0.0, 0.2, 0.01),
+        ParamSpec("filter_type", "Filter Type", "choice", "median",
                   choices=("median", "gaussian", "mean")),
-        ParamSpec("kernel_size", "Ukuran kernel", "int", 5, 3, 15, 2),
+        ParamSpec("kernel_size", "Kernel Size", "int", 5, 3, 15, 2),
     )
 
     def apply(self, frame_bgr: np.ndarray, params: dict[str, Any]) -> tuple[np.ndarray, dict[str, Any]]:
@@ -104,13 +104,13 @@ class SharpeningProcessor:
     """Penajaman dengan unsharp mask atau konvolusi kernel Laplacian."""
 
     method_id = "sharpening"
-    display_name = "Penajaman Citra"
+    display_name = "Sharpening"
     category = "Convolution"
     params_schema = (
-        ParamSpec("mode", "Mode penajaman", "choice", "unsharp_mask",
+        ParamSpec("mode", "Mode", "choice", "unsharp_mask",
                   choices=("unsharp_mask", "laplacian")),
-        ParamSpec("strength", "Kekuatan", "float", 1.0, 0.0, 3.0, 0.1),
-        ParamSpec("radius", "Ukuran kernel", "int", 3, 3, 11, 2),
+        ParamSpec("strength", "Strength", "float", 1.0, 0.0, 3.0, 0.1),
+        ParamSpec("radius", "Kernel Size", "int", 3, 3, 11, 2),
     )
 
     def apply(self, frame_bgr: np.ndarray, params: dict[str, Any]) -> tuple[np.ndarray, dict[str, Any]]:
@@ -133,13 +133,13 @@ class EdgeDetectionProcessor:
     """Deteksi tepi grayscale yang dikembalikan sebagai tiga channel BGR."""
 
     method_id = "edge_detection"
-    display_name = "Deteksi Tepi"
+    display_name = "Edge Detection"
     category = "Segmentation"
     params_schema = (
         ParamSpec("operator", "Operator", "choice", "canny", choices=("canny", "sobel", "prewitt")),
-        ParamSpec("low_thresh", "Ambang bawah", "int", 50, 10, 200, 5),
-        ParamSpec("high_thresh", "Ambang atas", "int", 150, 50, 300, 5),
-        ParamSpec("ksize", "Ukuran kernel Sobel", "int", 3, 3, 7, 2),
+        ParamSpec("low_thresh", "Low Threshold", "int", 50, 10, 200, 5),
+        ParamSpec("high_thresh", "High Threshold", "int", 150, 50, 300, 5),
+        ParamSpec("ksize", "Sobel Kernel Size", "int", 3, 3, 7, 2),
     )
 
     def apply(self, frame_bgr: np.ndarray, params: dict[str, Any]) -> tuple[np.ndarray, dict[str, Any]]:
@@ -168,13 +168,13 @@ class ThresholdingProcessor:
     """Segmentasi biner dengan ambang manual, Otsu, atau Adaptive Gaussian."""
 
     method_id = "thresholding"
-    display_name = "Pengambangan"
+    display_name = "Thresholding"
     category = "Segmentation"
     params_schema = (
-        ParamSpec("mode", "Mode ambang", "choice", "otsu",
+        ParamSpec("mode", "Mode", "choice", "otsu",
                   choices=("otsu", "manual", "adaptive_gaussian")),
-        ParamSpec("threshold", "Ambang", "int", 127, 0, 255, 1),
-        ParamSpec("invert", "Balik hasil", "bool", False),
+        ParamSpec("threshold", "Threshold", "int", 127, 0, 255, 1),
+        ParamSpec("invert", "Invert", "bool", False),
     )
 
     def apply(self, frame_bgr: np.ndarray, params: dict[str, Any]) -> tuple[np.ndarray, dict[str, Any]]:

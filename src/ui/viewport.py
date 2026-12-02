@@ -16,20 +16,24 @@ from src.ui import theme
 from src.ui.icons import icon
 from src.ui.widgets import SegmentedPill, rounded_rect, scaling_of
 
-InputKind = Literal["photo", "video_file", "live_camera", "live_video"]
-TransportKind = Literal["video", "camera"]
+InputKind = Literal["photo", "video_file", "live_camera", "live_camera_record"]
+TransportKind = Literal["video", "camera", "record"]
 
 SOURCES: list[tuple[str, str, str]] = [
     ("photo", "Foto", "photo"),
     ("video_file", "Video", "video"),
     ("live_camera", "Kamera", "camera"),
-    ("live_video", "Live Video", "live"),
+    ("live_camera_record", "Rekam Kamera", "record"),
 ]
 DROP_TEXT: dict[str, tuple[str, str, str]] = {
     "photo": ("Tambahkan foto", "Pilih foto", "atau seret file foto ke sini"),
     "video_file": ("Tambahkan video", "Pilih video", "atau seret file video ke sini"),
-    "live_video": ("Tambahkan video", "Pilih video", "Video diputar berulang sambil kamu mengatur metode"),
     "live_camera": ("Kamera belum menyala", "Nyalakan kamera", "Pilih nomor kamera di bilah atas bila ada lebih dari satu"),
+    "live_camera_record": (
+        "Rekam kamera otomatis",
+        "Mulai rekam",
+        r"Menerapkan metode langsung dan otomatis menyimpan MP4 ke folder Videos\miaw-citra",
+    ),
 }
 
 
@@ -206,7 +210,7 @@ class TopBar(ctk.CTkFrame):
 
     def set_active_input(self, kind: InputKind) -> None:
         self.sources.set(kind)
-        if kind == "live_camera":
+        if kind in ("live_camera", "live_camera_record"):
             self.camera_menu.grid(row=0, column=1)
         else:
             self.camera_menu.grid_remove()
@@ -228,11 +232,13 @@ class CanvasArea(ctk.CTkFrame):
         on_play_pause: Callable[[], None],
         on_seek: Callable[[int], None],
         on_loop: Callable[[bool], None],
+        on_stop_record: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(master, corner_radius=0, fg_color=theme.BG_WINDOW)
         self._on_add_media = on_add_media
         self._on_seek = on_seek
         self._on_loop = on_loop
+        self._on_stop_record = on_stop_record
         self._seek_dragging = False
         self._total_frames = 0
         self._fps = 0.0
@@ -247,11 +253,12 @@ class CanvasArea(ctk.CTkFrame):
         self._banner.grid_columnconfigure(1, weight=1)
         self._banner_icon = ctk.CTkLabel(self._banner, text="", width=20)
         self._banner_icon.grid(row=0, column=0, padx=(theme.PAD, 6), pady=theme.GAP)
-        self._banner_text = ctk.CTkLabel(self._banner, text="", anchor="w", justify="left", wraplength=480,
+        self._banner_text = ctk.CTkLabel(self._banner, text="", anchor="w", justify="left", wraplength=420,
                                          **theme.label("body"))
         self._banner_text.grid(row=0, column=1, sticky="w", pady=theme.GAP)
         self._banner_actions = ctk.CTkFrame(self._banner, fg_color="transparent")
         self._banner_actions.grid(row=0, column=2, padx=theme.GAP, pady=6)
+        self._banner.bind("<Configure>", self._on_banner_resize, add="+")
 
         # Panel Asli dan Hasil.
         self._panels = ctk.CTkFrame(self, fg_color="transparent")
@@ -266,7 +273,7 @@ class CanvasArea(ctk.CTkFrame):
         self._transport = ctk.CTkFrame(self, fg_color="transparent")
         self._transport.grid_columnconfigure(1, weight=1)
         style = theme.secondary_button()
-        style.update(width=104)
+        style.update(width=116)
         self._play = ctk.CTkButton(self._transport, text="Putar", image=icon("play"), compound="left",
                                    command=on_play_pause, **style)
         self._play.grid(row=0, column=0, padx=(0, theme.GAP))
@@ -286,6 +293,18 @@ class CanvasArea(ctk.CTkFrame):
         self._loop_button.grid(row=0, column=3)
         theme.make_focusable(self._loop_button)
 
+        self._record_info = ctk.CTkLabel(self._transport, text="", anchor="w", **theme.label("mono"))
+        self._record_info.grid(row=0, column=1, sticky="w", padx=theme.GAP)
+        self._stop_record_btn = ctk.CTkButton(
+            self._transport,
+            text="Berhenti & Simpan",
+            width=140,
+            command=lambda: self._on_stop_record() if self._on_stop_record is not None else None,
+            **theme.primary_button(),
+        )
+        self._stop_record_btn.grid(row=0, column=3)
+        theme.make_focusable(self._stop_record_btn)
+
     def _panel(self, title: str) -> tuple[ctk.CTkFrame, ImageHolder, ctk.CTkFrame]:
         panel = ctk.CTkFrame(self._panels, fg_color=theme.BG_SURFACE, border_color=theme.BORDER_DIVIDER,
                              border_width=1, corner_radius=theme.RADIUS)
@@ -300,6 +319,12 @@ class CanvasArea(ctk.CTkFrame):
         return panel, holder, header
 
     # --- Responsive ------------------------------------------------------------------------
+    def _on_banner_resize(self, event: Any) -> None:
+        logical_w = event.width / scaling_of(self)
+        actions_w = self._banner_actions.winfo_width() / scaling_of(self)
+        wrap = max(160, round(logical_w - actions_w - 72))
+        self._banner_text.configure(wraplength=wrap)
+
     def _on_panels_resize(self, event: Any) -> None:
         stacked = event.width / scaling_of(self) < theme.STACK_BREAKPOINT
         if stacked == self._stacked:
@@ -368,8 +393,15 @@ class CanvasArea(ctk.CTkFrame):
         if kind is None:
             self._transport.grid_remove()
             return
-        for widget in (self._seek, self._time, self._loop_button):
-            widget.grid() if kind == "video" else widget.grid_remove()
+        for widget in (self._seek, self._time, self._loop_button, self._record_info, self._stop_record_btn):
+            widget.grid_remove()
+        if kind == "video":
+            self._seek.grid()
+            self._time.grid()
+            self._loop_button.grid()
+        elif kind == "record":
+            self._record_info.grid()
+            self._stop_record_btn.grid()
         self._transport.grid(row=2, column=0, sticky="ew", pady=(theme.GAP, 0))
 
     def update_video(self, playing: bool, current: int, total: int, fps: float, loop: bool) -> None:
@@ -392,6 +424,21 @@ class CanvasArea(ctk.CTkFrame):
 
     def update_camera(self, frozen: bool) -> None:
         self._play.configure(text="Lanjutkan" if frozen else "Bekukan", image=icon("play" if frozen else "pause"))
+
+    def update_record(self, active: bool, paused: bool, elapsed_seconds: float, bytes_written: int) -> None:
+        size_mb = bytes_written / (1024 * 1024)
+        if active:
+            self._play.configure(
+                text="Lanjut rekam" if paused else "Jeda rekam",
+                image=icon("play" if paused else "pause"),
+            )
+            status_word = "Dijeda " if paused else "Merekam"
+            self._record_info.configure(text=f"{status_word}  {format_time(elapsed_seconds)}  |  {size_mb:.1f} MB")
+            theme.set_primary_enabled(self._stop_record_btn, True)
+        else:
+            self._play.configure(text="Rekam lagi", image=icon("record"))
+            self._record_info.configure(text=f"Selesai  {format_time(elapsed_seconds)}  |  {size_mb:.1f} MB")
+            theme.set_primary_enabled(self._stop_record_btn, False)
 
     def _set_dragging(self, value: bool) -> None:
         self._seek_dragging = value

@@ -10,6 +10,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from tkinter import filedialog
 from typing import Any
 
@@ -23,11 +24,13 @@ from src.ui.control_rail import Inspector, MethodSidebar
 from src.ui.filedrop import enable_file_drop
 from src.ui.histogram_dock import HistogramDock
 from src.ui.viewport import CanvasArea, InputKind, StatusBar, TopBar
+from src.ui.widgets import SplitSash, scaling_of
 
 TICK_MS = 16
 PHOTO_TYPES = [("Gambar", "*.jpg *.jpeg *.png *.bmp *.webp")]
 VIDEO_TYPES = [("Video", "*.mp4 *.avi *.mkv *.mov")]
-VIDEO_KINDS = ("video_file", "live_video")
+VIDEO_KINDS = ("video_file",)
+CAMERA_KINDS = ("live_camera", "live_camera_record")
 PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 VIDEO_EXTENSIONS = {".mp4", ".avi", ".mkv", ".mov"}
 
@@ -55,7 +58,13 @@ class MiawCitraApp(ctk.CTk):
         self._last_request: tuple[InputKind, str | None] | None = None
         self._loading: dict[str, Any] | None = None
         self._export: dict[str, Any] | None = None
+        self._recorder: Any = None
+        self._last_record_stats: Any = None
         self._loop = False
+        self._sidebar_width = theme.SIDEBAR_WIDTH
+        self._inspector_width = theme.INSPECTOR_WIDTH
+        self._drag_start_sidebar = theme.SIDEBAR_WIDTH
+        self._drag_start_inspector = theme.INSPECTOR_WIDTH
         self._raw: np.ndarray | None = None
         self._dirty = False
         self._frame_key: int | None = None
@@ -98,7 +107,12 @@ class MiawCitraApp(ctk.CTk):
         # Urutan pembuatan = urutan Tab: top bar, sidebar, kanvas, histogram, inspector.
         self.sidebar = MethodSidebar(self, self.engine.registry, on_pick=self._pick_method)
         self.sidebar.grid(row=2, column=0, sticky="nsew")
-        theme.divider(self, vertical=True).grid(row=2, column=1, sticky="ns")
+        SplitSash(
+            self,
+            on_start=self._start_left_sash,
+            on_drag=self._drag_left_sash,
+            on_reset=self._reset_left_sash,
+        ).grid(row=2, column=1, sticky="ns")
 
         center = ctk.CTkFrame(self, corner_radius=0, fg_color=theme.BG_WINDOW)
         center.grid(row=2, column=2, sticky="nsew")
@@ -107,12 +121,18 @@ class MiawCitraApp(ctk.CTk):
         self.canvas = CanvasArea(
             center, on_add_media=self._add_media, on_replace=self._replace_media,
             on_play_pause=self._play_pause, on_seek=self._seek, on_loop=self._set_loop,
+            on_stop_record=self._stop_and_save_recording,
         )
         self.canvas.grid(row=0, column=0, sticky="nsew", padx=theme.PAD, pady=(theme.PAD, theme.GAP))
         self.histogram = HistogramDock(center)
         self.histogram.grid(row=1, column=0, sticky="ew", padx=theme.PAD, pady=(0, theme.PAD))
 
-        theme.divider(self, vertical=True).grid(row=2, column=3, sticky="ns")
+        SplitSash(
+            self,
+            on_start=self._start_right_sash,
+            on_drag=self._drag_right_sash,
+            on_reset=self._reset_right_sash,
+        ).grid(row=2, column=3, sticky="ns")
         self.inspector = Inspector(
             self, engine=self.engine, on_change=self._mark_dirty, on_selection=self._on_method_selection
         )
@@ -124,7 +144,63 @@ class MiawCitraApp(ctk.CTk):
         self._on_method_selection(self.inspector.active_method_id())
         self.canvas.show_empty(self._kind)  # dibuka langsung di mode Foto
         theme.install_focus_tracking(self)
+        self.bind("<Configure>", self._on_window_resize, add="+")
         self.after(200, lambda: enable_file_drop(self, self._drops.extend))
+
+    # --- Resizable sidebar ---------------------------------------------------------------
+    def _window_logical_width(self) -> float:
+        w = self.winfo_width()
+        if not self.winfo_ismapped() or w <= 1:
+            return 1280.0
+        return max(1024.0, w / max(0.5, scaling_of(self)))
+
+    def _apply_sidebar_widths(self, left: int, right: int) -> None:
+        total = self._window_logical_width()
+        max_pair = max(
+            theme.SIDEBAR_MIN_WIDTH + theme.INSPECTOR_MIN_WIDTH,
+            int(total - theme.CENTER_MIN_WIDTH - 10),
+        )
+        left = max(theme.SIDEBAR_MIN_WIDTH, min(theme.SIDEBAR_MAX_WIDTH, left))
+        right = max(theme.INSPECTOR_MIN_WIDTH, min(theme.INSPECTOR_MAX_WIDTH, right))
+        if left + right > max_pair:
+            overflow = left + right - max_pair
+            take_right = min(overflow, max(0, right - theme.INSPECTOR_MIN_WIDTH))
+            right -= take_right
+            overflow -= take_right
+            if overflow > 0:
+                left = max(theme.SIDEBAR_MIN_WIDTH, left - overflow)
+        if left != self._sidebar_width:
+            self._sidebar_width = left
+            self.sidebar.configure(width=left)
+        if right != self._inspector_width:
+            self._inspector_width = right
+            self.inspector.configure(width=right)
+
+    def _start_left_sash(self) -> None:
+        self._drag_start_sidebar = self._sidebar_width
+
+    def _drag_left_sash(self, delta: float) -> None:
+        max_left = int(self._window_logical_width() - self._inspector_width - theme.CENTER_MIN_WIDTH - 10)
+        target = min(theme.SIDEBAR_MAX_WIDTH, max_left, round(self._drag_start_sidebar + delta))
+        self._apply_sidebar_widths(max(theme.SIDEBAR_MIN_WIDTH, target), self._inspector_width)
+
+    def _reset_left_sash(self) -> None:
+        self._apply_sidebar_widths(theme.SIDEBAR_WIDTH, self._inspector_width)
+
+    def _start_right_sash(self) -> None:
+        self._drag_start_inspector = self._inspector_width
+
+    def _drag_right_sash(self, delta: float) -> None:
+        max_right = int(self._window_logical_width() - self._sidebar_width - theme.CENTER_MIN_WIDTH - 10)
+        target = min(theme.INSPECTOR_MAX_WIDTH, max_right, round(self._drag_start_inspector - delta))
+        self._apply_sidebar_widths(self._sidebar_width, max(theme.INSPECTOR_MIN_WIDTH, target))
+
+    def _reset_right_sash(self) -> None:
+        self._apply_sidebar_widths(self._sidebar_width, theme.INSPECTOR_WIDTH)
+
+    def _on_window_resize(self, event: Any) -> None:
+        if event.widget is self and self.winfo_ismapped():
+            self._apply_sidebar_widths(self._sidebar_width, self._inspector_width)
 
     def _bind_shortcuts(self) -> None:
         self.bind("<space>", lambda _e: self._play_pause())
@@ -164,8 +240,8 @@ class MiawCitraApp(ctk.CTk):
 
     def _add_media(self) -> None:
         """Tombol di drop zone: pilih file, atau nyalakan kamera."""
-        if self._kind == "live_camera":
-            self._open_source("live_camera", None)
+        if self._kind in CAMERA_KINDS:
+            self._open_source(self._kind, None)
             return
         path = self._ask_path(self._kind)
         if path:
@@ -173,17 +249,17 @@ class MiawCitraApp(ctk.CTk):
 
     def _replace_media(self) -> None:
         """Tombol di header Asli: `Ganti` file, atau `Matikan kamera`."""
-        if self._kind == "live_camera":
+        if self._kind in CAMERA_KINDS:
             self._reset_to_empty()
         else:
             self._add_media()
 
     def _camera_changed(self) -> None:
-        if self._kind == "live_camera" and (self._source is not None or self._loading is not None):
-            self._open_source("live_camera", None)
+        if self._kind in CAMERA_KINDS and (self._source is not None or self._loading is not None):
+            self._open_source(self._kind, None)
 
     def _shortcut_open(self) -> None:
-        if self._kind != "live_camera":
+        if self._kind not in CAMERA_KINDS:
             self._add_media()
 
     def _handle_drops(self) -> None:
@@ -216,13 +292,15 @@ class MiawCitraApp(ctk.CTk):
             self._fail_source("modul media-io belum tersedia.", retry=True)
             return
 
+        self._stop_recording(show_banner=False)
         if kind == "photo":
             new_source, message = sources.PhotoSource(path), "Memuat foto..."
         elif kind in VIDEO_KINDS:
-            new_source, message = sources.VideoSource(path, live=(kind == "live_video")), "Memuat video..."
+            new_source, message = sources.VideoSource(path, live=False), "Memuat video..."
         else:
             index = self.top_bar.camera_index
-            new_source, message = sources.CameraSource(index), f"Membuka kamera {index}..."
+            msg = f"Membuka kamera {index} untuk rekam otomatis..." if kind == "live_camera_record" else f"Membuka kamera {index}..."
+            new_source, message = sources.CameraSource(index, source_type=kind), msg
 
         old_source, self._source = self._source, None
         self._raw = None
@@ -268,7 +346,7 @@ class MiawCitraApp(ctk.CTk):
         self._source = job["source"]
         kind = job["kind"]
         self.top_bar.set_save_enabled(True)
-        self.canvas.set_replace_label("Matikan kamera" if kind == "live_camera" else "Ganti")
+        self.canvas.set_replace_label("Matikan kamera" if kind in CAMERA_KINDS else "Ganti")
         self._frames_rendered = 0
         self._fps_window_start = time.perf_counter()
         self._frame_key = None
@@ -277,9 +355,12 @@ class MiawCitraApp(ctk.CTk):
             self._raw = self._source.read_latest()
             self._dirty = self._raw is not None
         elif kind in VIDEO_KINDS:
-            self._loop = kind == "live_video"
+            self._loop = False
             self._source.set_loop(self._loop)
             self.canvas.configure_transport("video")
+        elif kind == "live_camera_record":
+            self.canvas.configure_transport("record")
+            self._start_new_recording()
         else:
             self.canvas.configure_transport("camera")
 
@@ -310,6 +391,7 @@ class MiawCitraApp(ctk.CTk):
         self.status.set_metrics(None, None, None, None)
 
     def _close_source(self) -> None:
+        self._stop_recording(show_banner=False)
         source, self._source = self._source, None
         self._raw = None
         self._last_otsu = None
@@ -319,6 +401,57 @@ class MiawCitraApp(ctk.CTk):
             except Exception:  # noqa: BLE001
                 pass
 
+    # --- Perekaman kamera otomatis -----------------------------------------------------
+    def _start_new_recording(self) -> None:
+        self._stop_recording(show_banner=False)
+        try:
+            from src.io import exporter
+
+            recorder = exporter.LiveVideoRecorder(exporter.default_recording_path())
+            recorder.start()
+            self._recorder = recorder
+            self._last_record_stats = None
+            if self._source is not None and _flag(self._source, "is_frozen"):
+                self._source.resume()
+                self._force_pull = True
+            self._hide_banner()
+        except Exception as error:  # noqa: BLE001 - error rekaman ditampilkan ke user
+            self._recorder = None
+            self._show_error(f"memulai perekaman otomatis ({error}).", [("Tutup", self._hide_banner)])
+
+    def _stop_recording(self, show_banner: bool = True) -> Any:
+        recorder, self._recorder = self._recorder, None
+        if recorder is None:
+            return None
+        try:
+            stats = recorder.stop()
+            self._last_record_stats = stats
+            if show_banner and stats.frames_written > 0:
+                path = stats.output_path
+                actions: list[tuple[str, Callable[[], None]]] = [
+                    ("Rekam lagi", self._start_new_recording),
+                    ("Tutup", self._hide_banner),
+                ]
+                if os.name == "nt":
+                    actions.insert(0, ("Buka folder", lambda p=path: self._open_folder(p)))
+                self.canvas.show_banner(f"Rekaman tersimpan: {path}", actions, kind="info")
+            return stats
+        except Exception as error:  # noqa: BLE001
+            if show_banner:
+                self._show_error(f"menyimpan rekaman ({error}).", [("Tutup", self._hide_banner)])
+            return None
+
+    def _stop_and_save_recording(self) -> None:
+        if self._recorder is not None:
+            self._stop_recording(show_banner=True)
+
+    def _open_folder(self, path: Path) -> None:
+        try:
+            if os.name == "nt":
+                os.startfile(str(path.parent))  # type: ignore[attr-defined]
+        except OSError as error:
+            self._show_error(f"membuka folder rekaman ({error}).", [("Tutup", self._hide_banner)])
+
     # --- Transport -------------------------------------------------------------------
     def _play_pause(self) -> None:
         source = self._source
@@ -327,6 +460,17 @@ class MiawCitraApp(ctk.CTk):
         try:
             if self._kind in VIDEO_KINDS:
                 source.pause() if _flag(source, "is_playing") else source.play()
+            elif self._kind == "live_camera_record":
+                if self._recorder is not None and self._recorder.stats().is_recording:
+                    if self._recorder.stats().is_paused:
+                        source.resume()
+                        self._recorder.resume()
+                        self._force_pull = True
+                    else:
+                        source.freeze()
+                        self._recorder.pause()
+                else:
+                    self._start_new_recording()
             elif self._kind == "live_camera":
                 source.resume() if _flag(source, "is_frozen") else source.freeze()
                 self._force_pull = True
@@ -400,12 +544,23 @@ class MiawCitraApp(ctk.CTk):
         self._last_otsu = None if otsu is None else int(otsu)
         self.canvas.show_frames(raw, output)
         self.histogram.update_frames(raw, output, self._last_otsu)
+        if self._kind == "live_camera_record" and self._recorder is not None:
+            stats = self._recorder.stats()
+            if stats.is_recording and not stats.is_paused:
+                try:
+                    self._recorder.submit_frame(output)
+                except Exception as error:  # noqa: BLE001
+                    self._stop_recording(show_banner=False)
+                    self._show_error(f"merekam frame ({error}).", [("Tutup", self._hide_banner)])
         self._frames_rendered += 1
 
     # --- Simpan hasil -----------------------------------------------------------------
     def _save(self) -> None:
         source = self._source
         if source is None or self._export is not None or self._loading is not None:
+            return
+        if self._kind == "live_camera_record" and self._recorder is not None and self._recorder.stats().is_recording:
+            self._stop_and_save_recording()
             return
         try:
             from src.io import exporter
@@ -434,7 +589,7 @@ class MiawCitraApp(ctk.CTk):
         }
         if self._kind == "photo":
             frame = source.original_full_bgr
-        elif self._kind == "live_camera":
+        elif self._kind in CAMERA_KINDS:
             frame = None if self._raw is None else self._raw.copy()
         else:
             frame = None
@@ -505,7 +660,7 @@ class MiawCitraApp(ctk.CTk):
         source = self._source
         if source is None or self._kind == "photo":
             return
-        frozen = self._kind == "live_camera" and _flag(source, "is_frozen")
+        frozen = self._kind in CAMERA_KINDS and _flag(source, "is_frozen")
         key = source.info().current_frame
         if not self._force_pull and (frozen or key == self._frame_key):
             return
@@ -531,12 +686,22 @@ class MiawCitraApp(ctk.CTk):
             self.status.set_state("Foto")
         elif self._kind in VIDEO_KINDS:
             self.status.set_state("Diputar" if _flag(source, "is_playing") else "Dijeda")
+        elif self._kind == "live_camera_record":
+            rec = self._recorder.stats() if self._recorder is not None else self._last_record_stats
+            if rec is not None and rec.is_recording:
+                self.status.set_state("Rekam dijeda" if rec.is_paused else "Merekam")
+            else:
+                self.status.set_state("Live")
         else:
             self.status.set_state("Dijeda" if _flag(source, "is_frozen") else "Live")
 
         if source is not None and self._kind in VIDEO_KINDS:
             info = source.info()
             self.canvas.update_video(_flag(source, "is_playing"), info.current_frame, info.total_frames, info.fps, self._loop)
+        elif source is not None and self._kind == "live_camera_record":
+            rec = self._recorder.stats() if self._recorder is not None else self._last_record_stats
+            if rec is not None:
+                self.canvas.update_record(rec.is_recording, rec.is_paused, rec.elapsed_seconds, rec.bytes_written)
         elif source is not None and self._kind == "live_camera":
             self.canvas.update_camera(_flag(source, "is_frozen"))
 

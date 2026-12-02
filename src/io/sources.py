@@ -1,4 +1,4 @@
-"""Manajemen 4 sumber media (Foto, Video, Live Kamera, Live Video) untuk miaw-citra."""
+"""Manajemen 4 sumber media (Foto, Video, Live Kamera, Rekam Kamera) untuk miaw-citra."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any, Callable, Literal, Protocol
 import cv2
 import numpy as np
 
-SourceType = Literal["photo", "video_file", "live_camera", "live_video"]
+SourceType = Literal["photo", "video_file", "live_camera", "live_camera_record"]
 
 SUPPORTED_PHOTO_EXTENSIONS: tuple[str, ...] = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 SUPPORTED_VIDEO_EXTENSIONS: tuple[str, ...] = (".mp4", ".avi", ".mkv", ".mov")
@@ -235,7 +235,7 @@ class PhotoSource:
 
 
 class VideoSource:
-    """Sumber media untuk mode Upload Video (video_file) dan Live Video (live_video)."""
+    """Sumber media untuk mode Upload Video (video_file)."""
 
     def __init__(
         self,
@@ -250,7 +250,7 @@ class VideoSource:
         """Menyiapkan konfigurasi VideoSource sebelum dibuka lewat open()."""
         effective_live = bool(live if live_mode is None else live_mode)
         self._path = Path(path)
-        self._source_type: SourceType = "live_video" if effective_live else "video_file"
+        self._source_type: SourceType = "video_file"
         self._default_loop = True if loop is None and effective_live else bool(loop)
         self._default_auto_play = (
             True if auto_play is None and effective_live else bool(auto_play)
@@ -525,17 +525,19 @@ class VideoSource:
 
 
 class CameraSource:
-    """Sumber media untuk Live Kamera dengan dukungan Freeze/Resume."""
-
-    source_type: SourceType = "live_camera"
+    """Sumber media untuk Live Kamera dan Rekam Kamera Otomatis."""
 
     def __init__(
         self,
         device_index: int = 0,
         max_preview_edge: int = CAMERA_MAX_PREVIEW_EDGE,
         capture_factory: Callable[..., Any] | None = None,
+        source_type: SourceType = "live_camera",
     ) -> None:
         """Menyiapkan konfigurasi perangkat kamera sebelum dibuka lewat open()."""
+        if source_type not in ("live_camera", "live_camera_record"):
+            raise MediaError(f"Tipe sumber kamera tidak didukung: {source_type}")
+        self._source_type: SourceType = source_type
         self._device_index = int(device_index)
         self._max_preview_edge = max_preview_edge
         self._factory = cv2.VideoCapture if capture_factory is None else capture_factory
@@ -622,6 +624,11 @@ class CameraSource:
             except TypeError:
                 pass
         return factory(device_index)
+
+    @property
+    def source_type(self) -> SourceType:
+        """Mengembalikan tipe sumber ('live_camera' atau 'live_camera_record')."""
+        return self._source_type
 
     @property
     def device_index(self) -> int:
@@ -801,20 +808,20 @@ class MediaController:
         self._active_source = source
         return source
 
-    def open_live_video(
+    def open_camera_record(
         self,
-        path: str | Path,
+        device_index: int = 0,
         *,
-        max_preview_edge: int = VIDEO_MAX_PREVIEW_EDGE,
-    ) -> VideoSource:
-        """Menutup sumber sebelumnya lalu membuka mode Live Video (auto-play + loop)."""
+        max_preview_edge: int = CAMERA_MAX_PREVIEW_EDGE,
+        capture_factory: Callable[..., Any] | None = None,
+    ) -> CameraSource:
+        """Menutup sumber sebelumnya lalu membuka mode Rekam Kamera otomatis."""
         self.close()
-        source = VideoSource(
-            path,
-            live=True,
-            loop=True,
-            auto_play=True,
+        source = CameraSource(
+            device_index=device_index,
             max_preview_edge=max_preview_edge,
+            capture_factory=capture_factory,
+            source_type="live_camera_record",
         )
         source.open()
         self._active_source = source
@@ -833,6 +840,7 @@ class MediaController:
             device_index=device_index,
             max_preview_edge=max_preview_edge,
             capture_factory=capture_factory,
+            source_type="live_camera",
         )
         source.open()
         self._active_source = source

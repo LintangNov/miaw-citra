@@ -1,6 +1,12 @@
 """Modul media-io untuk input gambar, video, kamera, dan ekspor hasil."""
 
-from src.io.exporter import export_image, export_video
+from src.io.exporter import (
+    LiveVideoRecorder,
+    RecordingStats,
+    default_recording_path,
+    export_image,
+    export_video,
+)
 from src.io.sources import (
     CAMERA_MAX_PREVIEW_EDGE,
     PHOTO_MAX_PREVIEW_EDGE,
@@ -28,13 +34,16 @@ __all__ = [
     "THREAD_JOIN_TIMEOUT_SEC",
     "VIDEO_MAX_PREVIEW_EDGE",
     "CameraSource",
+    "LiveVideoRecorder",
     "MediaController",
     "MediaError",
     "MediaInfo",
     "MediaSource",
     "PhotoSource",
+    "RecordingStats",
     "SourceType",
     "VideoSource",
+    "default_recording_path",
     "export_image",
     "export_video",
     "normalize_bgr_uint8",

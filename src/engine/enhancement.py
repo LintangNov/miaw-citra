@@ -104,7 +104,7 @@ class NegativeProcessor:
     """Membalik intensitas citra (s = 255 - r) dengan opsi blend dan grayscale."""
 
     method_id = "negative"
-    display_name = "Citra Negatif"
+    display_name = "Image Negative"
     category = "Enhancement"
     params_schema: tuple[ParamSpec, ...] = (
         ParamSpec(
@@ -118,7 +118,7 @@ class NegativeProcessor:
         ),
         ParamSpec(
             key="grayscale_first",
-            label="Grayscale Dahulu",
+            label="Grayscale First",
             kind="bool",
             default=False,
         ),
@@ -153,7 +153,7 @@ class GammaProcessor:
     """Menerapkan transformasi Power-Law (Gamma) berbasis LUT 256 elemen."""
 
     method_id = "gamma"
-    display_name = "Transformasi Gamma"
+    display_name = "Gamma Transform"
     category = "Enhancement"
     params_schema: tuple[ParamSpec, ...] = (
         ParamSpec(
